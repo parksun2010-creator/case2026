@@ -39,7 +39,7 @@
 
   <h2>⚖️ 3대 법역 통합 보기</h2>
   <div class="grid">
-    <a href="law_crim.html" class="hub-card hub-group"><div class="hub-title">⚖️ 형사법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(형법 + 형사소송법)</span></div><div class="hub-meta">총 776건 | <span class="hub-group-stat" data-subjs="형법,형사소송법">불러오는 중...</span></div></a><a href="law_civil.html" class="hub-card hub-group"><div class="hub-title">⚖️ 민사법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(민법 + 민사소송법 + 상법)</span></div><div class="hub-meta">총 1929건 | <span class="hub-group-stat" data-subjs="민법,민사소송법,상법">불러오는 중...</span></div></a><a href="law_pub.html" class="hub-card hub-group"><div class="hub-title">⚖️ 공법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(헌법 + 행정법)</span></div><div class="hub-meta">총 850건 | <span class="hub-group-stat" data-subjs="헌법,행정법">불러오는 중...</span></div></a>
+    <a href="all.html" class="hub-card hub-group" style="border-color:#2563eb;background:#dbeafe;"><div class="hub-title">📚 전과목 통합본 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(7과목 전체)</span></div><div class="hub-meta">총 3555건 | <span class="hub-group-stat" data-subjs="형법,형사소송법,민법,민사소송법,상법,헌법,행정법">불러오는 중...</span></div></a><a href="law_crim.html" class="hub-card hub-group"><div class="hub-title">⚖️ 형사법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(형법 + 형사소송법)</span></div><div class="hub-meta">총 776건 | <span class="hub-group-stat" data-subjs="형법,형사소송법">불러오는 중...</span></div></a><a href="law_civil.html" class="hub-card hub-group"><div class="hub-title">⚖️ 민사법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(민법 + 민사소송법 + 상법)</span></div><div class="hub-meta">총 1929건 | <span class="hub-group-stat" data-subjs="민법,민사소송법,상법">불러오는 중...</span></div></a><a href="law_pub.html" class="hub-card hub-group"><div class="hub-title">⚖️ 공법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(헌법 + 행정법)</span></div><div class="hub-meta">총 850건 | <span class="hub-group-stat" data-subjs="헌법,행정법">불러오는 중...</span></div></a>
   </div>
 
   <h2>📖 세부 과목별 보기</h2>
@@ -65,12 +65,15 @@
   const SYNC_TOKEN_KEY = 'std_case_gh_token';
   const SYNC_GIST_KEY = 'std_case_gh_gist';
   function calcStatsFor(st, prefixes) {
-    let ok = 0, conf = 0, miss = 0;
+    let learn = 0, master = 0, conf = 0, miss = 0;
     Object.keys(st).forEach(k => {
       if (!prefixes.some(p => k.startsWith(p))) return;
-      if (st[k] === 1) ok++; else if (st[k] === 2) conf++; else if (st[k] === 3) miss++;
+      if (st[k] === 1) learn++;
+      else if (st[k] === 4) master++;
+      else if (st[k] === 2) conf++;
+      else if (st[k] === 3) miss++;
     });
-    return `✅ ${ok} · 🔺 ${conf} · ❌ ${miss}`;
+    return `📘 ${learn} · 🏆 ${master} · 🔺 ${conf} · ❌ ${miss}`;
   }
   function refreshStats() {
     let st = {};
