@@ -133762,19 +133762,104 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     if (btn) btn.textContent = hidden ? '📝 목차 답안 보이기' : '📝 목차 답안 숨기기';
   }
 
+  // 성능 최적화용 1회성 DOM/검색 캐시 (O(N^2) -> O(1))
+  const cardById = {};
+  const tocById = {};
+  const cardMeta = []; // { id, subj, card, toc, cardBtn, tocBtn }
+  let cntUnstudied = 0;
+  let cntConfused = 0;
+  let cntMissed = 0;
+
+  function buildDomIndex() {
+    if (cardMeta.length > 0) return;
+    document.querySelectorAll('.toc-item').forEach(t => {
+      const id = t.getAttribute('data-id');
+      if (id) tocById[id] = t;
+    });
+    document.querySelectorAll('.card').forEach(c => {
+      const id = c.id;
+      cardById[id] = c;
+      const toc = tocById[id] || null;
+      cardMeta.push({
+        id,
+        subj: c.getAttribute('data-subj'),
+        card: c,
+        toc,
+        cardBtn: c.querySelector('.status-btn'),
+        tocBtn: toc ? toc.querySelector('.status-btn') : null,
+        bodyBtn: c.querySelector('.body-toggle-btn')
+      });
+    });
+  }
+
+  function updateCountBadges() {
+    const elU = document.getElementById('unstudiedCount');
+    const elC = document.getElementById('confusedCount');
+    const elM = document.getElementById('missedCount');
+    const elN = document.getElementById('needCount');
+    if (elU) elU.textContent = cntUnstudied;
+    if (elC) elC.textContent = cntConfused;
+    if (elM) elM.textContent = cntMissed;
+    if (elN) elN.textContent = cntConfused + cntMissed;
+  }
+
+  function applyItemStatusUI(meta, st) {
+    const label = statusLabel(st);
+    meta.card.classList.toggle('is-confused', st === 2);
+    meta.card.classList.toggle('is-missed', st === 3);
+    if (meta.cardBtn) {
+      meta.cardBtn.setAttribute('data-status', String(st));
+      meta.cardBtn.textContent = label;
+    }
+    if (meta.toc) {
+      meta.toc.classList.toggle('is-confused', st === 2);
+      meta.toc.classList.toggle('is-missed', st === 3);
+      if (meta.tocBtn) {
+        meta.tocBtn.setAttribute('data-status', String(st));
+        meta.tocBtn.textContent = label;
+      }
+    }
+  }
+
   function cycleStatus(caseId, ev) {
     if (ev) ev.stopPropagation();
     const cur = Number(statusMap[caseId] || 0);
-    // 0(미학습) -> 1(학습) -> 2(헷갈림) -> 3(미암기) -> 0(미학습)
     const next = (cur + 1) % 4;
     if (next === 0) {
       delete statusMap[caseId];
     } else {
       statusMap[caseId] = next;
     }
+    if (cur === 0) cntUnstudied--; else if (cur === 2) cntConfused--; else if (cur === 3) cntMissed--;
+    if (next === 0) cntUnstudied++; else if (next === 2) cntConfused++; else if (next === 3) cntMissed++;
+    updateCountBadges();
+
+    const c = cardById[caseId];
+    if (c) {
+      const toc = tocById[caseId] || null;
+      const meta = {
+        id: caseId,
+        subj: c.getAttribute('data-subj'),
+        card: c,
+        toc,
+        cardBtn: c.querySelector('.status-btn'),
+        tocBtn: toc ? toc.querySelector('.status-btn') : null
+      };
+      applyItemStatusUI(meta, next);
+      if (statusFilter !== 'ALL') {
+        const matchStatus = (statusFilter === '0' && next === 0) ||
+                            (statusFilter === '2' && next === 2) ||
+                            (statusFilter === '3' && next === 3) ||
+                            (statusFilter === '23' && (next === 2 || next === 3));
+        if (!matchStatus) {
+          c.style.display = 'none';
+          if (toc) toc.style.display = 'none';
+          const visEl = document.getElementById('visibleCount');
+          if (visEl) visEl.textContent = Math.max(0, Number(visEl.textContent) - 1);
+        }
+      }
+    }
     saveStatus();
-    syncStatusUI();
-    applyFilters();
   }
 
   function statusLabel(st) {
@@ -133785,42 +133870,19 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
   }
 
   function syncStatusUI() {
-    let cntUnstudied = 0;
-    let cntConfused = 0;
-    let cntMissed = 0;
-    document.querySelectorAll('.card').forEach(card => {
-      const id = card.id;
-      const st = Number(statusMap[id] || 0);
+    buildDomIndex();
+    cntUnstudied = 0;
+    cntConfused = 0;
+    cntMissed = 0;
+    for (let i = 0; i < cardMeta.length; i++) {
+      const m = cardMeta[i];
+      const st = Number(statusMap[m.id] || 0);
       if (st === 0) cntUnstudied++;
-      if (st === 2) cntConfused++;
-      if (st === 3) cntMissed++;
-      card.classList.toggle('is-confused', st === 2);
-      card.classList.toggle('is-missed', st === 3);
-      const btn = card.querySelector('.status-btn');
-      if (btn) {
-        btn.setAttribute('data-status', String(st));
-        btn.textContent = statusLabel(st);
-      }
-    });
-    document.querySelectorAll('.toc-item').forEach(item => {
-      const id = item.getAttribute('data-id');
-      const st = Number(statusMap[id] || 0);
-      item.classList.toggle('is-confused', st === 2);
-      item.classList.toggle('is-missed', st === 3);
-      const btn = item.querySelector('.status-btn');
-      if (btn) {
-        btn.setAttribute('data-status', String(st));
-        btn.textContent = statusLabel(st);
-      }
-    });
-    const elU = document.getElementById('unstudiedCount');
-    const elC = document.getElementById('confusedCount');
-    const elM = document.getElementById('missedCount');
-    const elN = document.getElementById('needCount');
-    if (elU) elU.textContent = cntUnstudied;
-    if (elC) elC.textContent = cntConfused;
-    if (elM) elM.textContent = cntMissed;
-    if (elN) elN.textContent = cntConfused + cntMissed;
+      else if (st === 2) cntConfused++;
+      else if (st === 3) cntMissed++;
+      applyItemStatusUI(m, st);
+    }
+    updateCountBadges();
   }
 
   function setSubject(subj) {
@@ -133841,27 +133903,28 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
   }
 
   function applyFilters() {
+    buildDomIndex();
     const query = (document.getElementById('searchInput').value || '').toLowerCase();
     let visible = 0;
-    const cards = document.querySelectorAll('.card');
-    cards.forEach(c => {
-      const id = c.id;
-      const subj = c.getAttribute('data-subj');
-      const st = Number(statusMap[id] || 0);
-      const matchSubj = (currentSubject === 'ALL' || subj === currentSubject);
-      let matchStatus = true;
-      if (statusFilter === '0') matchStatus = (st === 0);
-      else if (statusFilter === '2') matchStatus = (st === 2);
-      else if (statusFilter === '3') matchStatus = (st === 3);
-      else if (statusFilter === '23') matchStatus = (st === 2 || st === 3);
-      const matchQuery = (!query || c.innerText.toLowerCase().includes(query));
-      const show = matchSubj && matchStatus && matchQuery;
-      c.style.display = show ? '' : 'none';
+    for (let i = 0; i < cardMeta.length; i++) {
+      const m = cardMeta[i];
+      const matchSubj = (currentSubject === 'ALL' || m.subj === currentSubject);
+      let show = matchSubj;
+      if (show && statusFilter !== 'ALL') {
+        const st = Number(statusMap[m.id] || 0);
+        if (statusFilter === '0') show = (st === 0);
+        else if (statusFilter === '2') show = (st === 2);
+        else if (statusFilter === '3') show = (st === 3);
+        else if (statusFilter === '23') show = (st === 2 || st === 3);
+      }
+      if (show && query) {
+        show = m.card.textContent.toLowerCase().includes(query);
+      }
+      const disp = show ? '' : 'none';
+      if (m.card.style.display !== disp) m.card.style.display = disp;
+      if (m.toc && m.toc.style.display !== disp) m.toc.style.display = disp;
       if (show) visible++;
-
-      const toc = document.querySelector(`.toc-item[data-id="${id}"]`);
-      if (toc) toc.style.display = show ? '' : 'none';
-    });
+    }
     const visEl = document.getElementById('visibleCount');
     if (visEl) visEl.textContent = visible;
   }
@@ -133941,16 +134004,29 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
       marksToRemove.forEach(unwrapMark);
       host.normalize();
     } else {
-      // 새로 형광펜 칠하기
-      const mark = document.createElement('mark');
-      mark.className = 'hl';
-      try {
-        range.surroundContents(mark);
-      } catch (e) {
-        const frag = range.extractContents();
-        mark.appendChild(frag);
-        range.insertNode(mark);
+      // DOM을 뜯어내지 않는 안전한 텍스트 노드 분할 방식으로 형광펜 칠하기 (글자 손실 0%)
+      const textNodes = [];
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null, false);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!node.nodeValue || !node.nodeValue.trim()) continue;
+        try {
+          if (range.intersectsNode(node)) textNodes.push(node);
+        } catch (e) {}
       }
+      textNodes.forEach(tn => {
+        const startOff = (tn === range.startContainer) ? range.startOffset : 0;
+        const endOff = (tn === range.endContainer) ? range.endOffset : tn.nodeValue.length;
+        if (endOff <= startOff) return;
+        const target = (startOff > 0) ? tn.splitText(startOff) : tn;
+        if (endOff - startOff < target.nodeValue.length) {
+          target.splitText(endOff - startOff);
+        }
+        const mark = document.createElement('mark');
+        mark.className = 'hl';
+        target.parentNode.insertBefore(mark, target);
+        mark.appendChild(target);
+      });
     }
 
     sel.removeAllRanges();
@@ -134367,7 +134443,6 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     }
   }
 
-  const APP_BUILD_ID = '1795841606';
   function forceReloadApp() {
     if (location.protocol.startsWith('http')) {
       location.replace(location.pathname + '?v=' + Date.now());
@@ -134376,27 +134451,12 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     }
   }
 
-  async function checkAppUpdate() {
-    if (!location.protocol.startsWith('http')) return;
-    try {
-      const res = await fetch(location.pathname + '?chk=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) return;
-      const htmlText = await res.text();
-      const m = htmlText.match(/const APP_BUILD_ID = '([^']+)'/);
-      if (m && m[1] !== APP_BUILD_ID && sessionStorage.getItem('reloaded_for') !== m[1]) {
-        sessionStorage.setItem('reloaded_for', m[1]);
-        location.replace(location.pathname + '?v=' + Date.now());
-      }
-    } catch (e) {}
-  }
-
   window.addEventListener('DOMContentLoaded', () => {
     syncTopBarPadding();
     initEdits();
     syncStatusUI();
     applyFilters();
     refreshSyncBtnIdle();
-    checkAppUpdate();
     const { token, gistId } = getSyncConfig();
     if (token && gistId) {
       cloudPull(false);
