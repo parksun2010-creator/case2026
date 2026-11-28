@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>대한민국 표준판례 전과목 통합본 (변시형 핸드북)</title>
 <style>
   :root {
@@ -571,6 +573,28 @@
     <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 숨기기</button>
     <button class="btn" id="copyRecordBtn" title="한 번 누르면 바로 복사 / 꾹 누르면 복사창 열기">📋 기록 복사</button>
     <button class="btn" onclick="quickPasteRecord()">📥 기록 붙여넣기</button>
+    <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화 설정</button>
+  </div>
+
+  <div class="modal-backdrop" id="syncModal" onclick="if(event.target===this) closeSyncModal()">
+    <div class="modal-box">
+      <h3 style="margin-bottom:6px;">☁️ GitHub Gist 자동 동기화</h3>
+      <p style="font-size:0.84em;color:var(--muted-color);margin-bottom:10px;">
+        GitHub 토큰(<b>gist</b> 권한)만 입력하면 비공개 Gist를 자동 생성해 아이폰·아이패드 간 기록을 자동 동기화합니다. (다른 기기에는 아래 표시된 Gist ID를 함께 입력하세요.)
+      </p>
+      <label style="font-size:0.82em;font-weight:700;display:block;margin-bottom:4px;">GitHub Token (필수)</label>
+      <input type="password" id="syncTokenInput" class="search-input" placeholder="ghp_... 또는 github_pat_..." style="margin-bottom:8px;">
+      <label style="font-size:0.82em;font-weight:700;display:block;margin-bottom:4px;">Gist ID (첫 기기는 비워두면 자동 생성됨)</label>
+      <input type="text" id="syncGistInput" class="search-input" placeholder="예: a1b2c3d4e5f6... (두 번째 기기부터 입력)" style="margin-bottom:8px;">
+      <div id="syncModalMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin-bottom:8px;min-height:1.2em;"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+        <button class="btn btn-ok active" onclick="saveSyncConfigAndConnect()">💾 저장 및 연결</button>
+        <button class="btn" onclick="cloudPull(true)">⬇️ 지금 가져오기</button>
+        <button class="btn" onclick="cloudPush(true)">⬆️ 지금 올리기</button>
+        <button class="btn" onclick="clearSyncConfig()">연결 해제</button>
+        <button class="btn" onclick="closeSyncModal()">닫기</button>
+      </div>
+    </div>
   </div>
 
   <div class="modal-backdrop" id="backupModal" onclick="if(event.target===this) closeBackupModal()">
@@ -133655,10 +133679,18 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
   } catch (e) {}
 
   function saveStatus() {
-    try { localStorage.setItem(STORAGE_KEY_STATUS, JSON.stringify(statusMap)); } catch (e) {}
+    try {
+      localStorage.setItem(STORAGE_KEY_STATUS, JSON.stringify(statusMap));
+      localStorage.setItem('std_case_updated_at', String(Date.now()));
+    } catch (e) {}
+    scheduleCloudPush();
   }
   function saveEdits() {
-    try { localStorage.setItem(STORAGE_KEY_EDITS, JSON.stringify(editsMap)); } catch (e) {}
+    try {
+      localStorage.setItem(STORAGE_KEY_EDITS, JSON.stringify(editsMap));
+      localStorage.setItem('std_case_updated_at', String(Date.now()));
+    } catch (e) {}
+    scheduleCloudPush();
   }
 
   function adjustFont(delta) {
@@ -134154,11 +134186,193 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     }
   }
 
+  // ===== GitHub Secret Gist 자동 동기화 =====
+  const SYNC_TOKEN_KEY = 'std_case_gh_token';
+  const SYNC_GIST_KEY = 'std_case_gh_gist';
+  const SYNC_FILENAME = 'standard_cases_sync_v1.json';
+  let syncPushTimer = null;
+
+  function getSyncConfig() {
+    try {
+      return {
+        token: (localStorage.getItem(SYNC_TOKEN_KEY) || '').trim(),
+        gistId: (localStorage.getItem(SYNC_GIST_KEY) || '').trim()
+      };
+    } catch (e) { return { token: '', gistId: '' }; }
+  }
+
+  function updateSyncBtnLabel(text) {
+    const btn = document.getElementById('syncBtn');
+    if (btn) btn.textContent = text;
+  }
+
+  function refreshSyncBtnIdle() {
+    const { token, gistId } = getSyncConfig();
+    updateSyncBtnLabel((token && gistId) ? '☁️ 동기화됨' : '☁️ 동기화 설정');
+  }
+
+  function openSyncModal() {
+    const { token, gistId } = getSyncConfig();
+    document.getElementById('syncTokenInput').value = token;
+    document.getElementById('syncGistInput').value = gistId;
+    document.getElementById('syncModalMsg').textContent = (token && gistId) ? '✅ 현재 Gist에 연결되어 있습니다.' : '';
+    document.getElementById('syncModal').classList.add('show');
+  }
+
+  function closeSyncModal() {
+    document.getElementById('syncModal').classList.remove('show');
+  }
+
+  function clearSyncConfig() {
+    try {
+      localStorage.removeItem(SYNC_TOKEN_KEY);
+      localStorage.removeItem(SYNC_GIST_KEY);
+    } catch (e) {}
+    document.getElementById('syncTokenInput').value = '';
+    document.getElementById('syncGistInput').value = '';
+    document.getElementById('syncModalMsg').textContent = '연결이 해제되었습니다.';
+    refreshSyncBtnIdle();
+  }
+
+  async function saveSyncConfigAndConnect() {
+    const token = document.getElementById('syncTokenInput').value.trim();
+    let gistId = document.getElementById('syncGistInput').value.trim();
+    const msg = document.getElementById('syncModalMsg');
+    if (!token) {
+      msg.textContent = '⚠️ GitHub Token을 먼저 입력하세요.';
+      return;
+    }
+    try {
+      localStorage.setItem(SYNC_TOKEN_KEY, token);
+      if (!gistId) {
+        msg.textContent = '⏳ 비공개 Gist를 새로 생성하는 중...';
+        const content = JSON.stringify({
+          version: 3,
+          updatedAt: Date.now(),
+          status: statusMap,
+          edits: editsMap
+        });
+        const res = await fetch('https://api.github.com/gists', {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + token,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            description: '표준판례 모바일 학습 기록 자동 동기화 (Secret)',
+            public: false,
+            files: { [SYNC_FILENAME]: { content } }
+          })
+        });
+        if (!res.ok) throw new Error('Gist 생성 실패 (' + res.status + ')');
+        const data = await res.json();
+        gistId = data.id;
+        localStorage.setItem(SYNC_GIST_KEY, gistId);
+        document.getElementById('syncGistInput').value = gistId;
+        msg.textContent = '✅ 새 Gist 생성 및 연결 완료! 다른 기기에도 이 Gist ID를 입력하세요.';
+        refreshSyncBtnIdle();
+      } else {
+        localStorage.setItem(SYNC_GIST_KEY, gistId);
+        await cloudPull(true);
+      }
+    } catch (e) {
+      msg.textContent = '⚠️ 오류: ' + (e.message || '토큰 권한(gist)을 확인하세요.');
+    }
+  }
+
+  function scheduleCloudPush() {
+    const { token, gistId } = getSyncConfig();
+    if (!token || !gistId) return;
+    updateSyncBtnLabel('⏳ 저장중...');
+    clearTimeout(syncPushTimer);
+    syncPushTimer = setTimeout(() => cloudPush(false), 1500);
+  }
+
+  async function cloudPush(manual) {
+    const { token, gistId } = getSyncConfig();
+    if (!token || !gistId) return;
+    const msg = document.getElementById('syncModalMsg');
+    updateSyncBtnLabel('⏳ 올리는중...');
+    try {
+      const updatedAt = Number(localStorage.getItem('std_case_updated_at') || Date.now());
+      const content = JSON.stringify({ version: 3, updatedAt, status: statusMap, edits: editsMap });
+      const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {
+        method: 'PATCH',
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ files: { [SYNC_FILENAME]: { content } } })
+      });
+      if (!res.ok) throw new Error('업로드 실패 (' + res.status + ')');
+      updateSyncBtnLabel('☁️ 동기화됨');
+      if (manual) {
+        if (msg) msg.textContent = '✅ 클라우드에 최신 기록을 올렸습니다.';
+        showToast('☁️ 클라우드에 저장되었습니다!');
+      }
+    } catch (e) {
+      updateSyncBtnLabel('⚠️ 동기화 오류');
+      if (manual && msg) msg.textContent = '⚠️ 업로드 오류: ' + e.message;
+    }
+  }
+
+  async function cloudPull(manual) {
+    const { token, gistId } = getSyncConfig();
+    if (!token || !gistId) return;
+    const msg = document.getElementById('syncModalMsg');
+    updateSyncBtnLabel('⏳ 불러오는중...');
+    try {
+      const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId) + '?t=' + Date.now(), {
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Accept': 'application/vnd.github+json'
+        }
+      });
+      if (!res.ok) throw new Error('불러오기 실패 (' + res.status + ')');
+      const gistData = await res.json();
+      const fileObj = gistData.files && gistData.files[SYNC_FILENAME];
+      if (!fileObj || !fileObj.content) {
+        updateSyncBtnLabel('☁️ 동기화됨');
+        if (manual && msg) msg.textContent = '클라우드에 저장된 기록이 아직 없습니다.';
+        return;
+      }
+      const remote = JSON.parse(fileObj.content);
+      const localTs = Number(localStorage.getItem('std_case_updated_at') || 0);
+      const remoteTs = Number(remote.updatedAt || 0);
+
+      if (manual || remoteTs >= localTs) {
+        if (remote.status) statusMap = remote.status;
+        if (remote.edits) editsMap = remote.edits;
+        localStorage.setItem(STORAGE_KEY_STATUS, JSON.stringify(statusMap));
+        localStorage.setItem(STORAGE_KEY_EDITS, JSON.stringify(editsMap));
+        localStorage.setItem('std_case_updated_at', String(remoteTs || Date.now()));
+        initEdits();
+        syncStatusUI();
+        applyFilters();
+        if (manual && msg) msg.textContent = '✅ 클라우드에서 최신 기록을 가져왔습니다.';
+        showToast('☁️ 최신 기록을 동기화했습니다!');
+      } else if (localTs > remoteTs) {
+        await cloudPush(false);
+      }
+      updateSyncBtnLabel('☁️ 동기화됨');
+    } catch (e) {
+      updateSyncBtnLabel('⚠️ 동기화 오류');
+      if (manual && msg) msg.textContent = '⚠️ 불러오기 오류: ' + e.message;
+    }
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     syncTopBarPadding();
     initEdits();
     syncStatusUI();
     applyFilters();
+    refreshSyncBtnIdle();
+    const { token, gistId } = getSyncConfig();
+    if (token && gistId) {
+      cloudPull(false);
+    }
   });
 </script>
 </body>
