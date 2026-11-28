@@ -5,20 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>대한민국 표준판례 (과목별 쾌속 허브)</title>
 <style>
   :root { --bg:#f8fafc; --card:#fff; --text:#1e293b; --muted:#64748b; --border:#cbd5e1; --pri:#2563eb; }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif; padding:16px; max-width:720px; margin:0 auto; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif; padding:16px; max-width:760px; margin:0 auto; }
   h1 { font-size:1.3em; color:var(--pri); margin-bottom:6px; }
+  h2 { font-size:1.0em; color:var(--muted); margin:16px 0 8px; }
   .sub { font-size:0.88em; color:var(--muted); margin-bottom:14px; }
-  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
   .btn { background:#f1f5f9; border:1px solid var(--border); color:var(--text); padding:7px 12px; border-radius:8px; font-size:0.88em; font-weight:600; cursor:pointer; text-decoration:none; }
   .btn-ok { background:#059669; color:#fff; border-color:#059669; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; }
-  .hub-card { display:block; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; text-decoration:none; color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,0.04); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }
+  .hub-card { display:block; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; text-decoration:none; color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,0.04); }
+  .hub-group { border:1.5px solid #93c5fd; background:#eff6ff; }
   .hub-card:hover { border-color:var(--pri); }
-  .hub-title { font-size:1.15em; font-weight:700; color:var(--pri); margin-bottom:6px; }
+  .hub-title { font-size:1.1em; font-weight:700; color:var(--pri); margin-bottom:6px; }
   .hub-meta { font-size:0.86em; color:var(--muted); }
   .modal-backdrop { visibility:hidden; opacity:0; pointer-events:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:999; display:flex; align-items:center; justify-content:center; padding:16px; }
   .modal-backdrop.show { visibility:visible; opacity:1; pointer-events:auto; }
@@ -27,12 +30,19 @@
 </style>
 </head>
 <body>
-  <h1>📚 대한민국 표준판례 (과목별 쾌속 허브)</h1>
-  <p class="sub">과목별로 나누어 열면 PC·모바일 모두에서 0.01초 즉시 반응합니다. (모든 과목이 같은 Gist 동기화를 공유합니다)</p>
+  <h1>📚 대한민국 표준판례 (학습 허브)</h1>
+  <p class="sub">형사법·민사법·공법 통합본과 세부 과목 파일은 <b>동일한 학습 기록과 Gist 동기화를 100% 실시간 공유</b>합니다.</p>
   <div class="bar">
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화 설정</button>
     <button class="btn" onclick="refreshStats()">🔄 통계 새로고침</button>
   </div>
+
+  <h2>⚖️ 3대 법역 통합 보기</h2>
+  <div class="grid">
+    <a href="law_crim.html" class="hub-card hub-group"><div class="hub-title">⚖️ 형사법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(형법 + 형사소송법)</span></div><div class="hub-meta">총 776건 | <span class="hub-group-stat" data-subjs="형법,형사소송법">불러오는 중...</span></div></a><a href="law_civil.html" class="hub-card hub-group"><div class="hub-title">⚖️ 민사법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(민법 + 민사소송법 + 상법)</span></div><div class="hub-meta">총 1929건 | <span class="hub-group-stat" data-subjs="민법,민사소송법,상법">불러오는 중...</span></div></a><a href="law_pub.html" class="hub-card hub-group"><div class="hub-title">⚖️ 공법 <span style="font-size:0.75em;font-weight:500;color:var(--muted);">(헌법 + 행정법)</span></div><div class="hub-meta">총 850건 | <span class="hub-group-stat" data-subjs="헌법,행정법">불러오는 중...</span></div></a>
+  </div>
+
+  <h2>📖 세부 과목별 보기</h2>
   <div class="grid">
     <a href="crim.html" class="hub-card"><div class="hub-title">형법</div><div class="hub-meta">총 428건 | <span class="hub-stat" data-subj="형법">불러오는 중...</span></div></a><a href="crim_proc.html" class="hub-card"><div class="hub-title">형사소송법</div><div class="hub-meta">총 348건 | <span class="hub-stat" data-subj="형사소송법">불러오는 중...</span></div></a><a href="civil.html" class="hub-card"><div class="hub-title">민법</div><div class="hub-meta">총 929건 | <span class="hub-stat" data-subj="민법">불러오는 중...</span></div></a><a href="civil_proc.html" class="hub-card"><div class="hub-title">민사소송법</div><div class="hub-meta">총 460건 | <span class="hub-stat" data-subj="민사소송법">불러오는 중...</span></div></a><a href="comm.html" class="hub-card"><div class="hub-title">상법</div><div class="hub-meta">총 540건 | <span class="hub-stat" data-subj="상법">불러오는 중...</span></div></a><a href="const.html" class="hub-card"><div class="hub-title">헌법</div><div class="hub-meta">총 500건 | <span class="hub-stat" data-subj="헌법">불러오는 중...</span></div></a><a href="admin.html" class="hub-card"><div class="hub-title">행정법</div><div class="hub-meta">총 350건 | <span class="hub-stat" data-subj="행정법">불러오는 중...</span></div></a>
   </div>
@@ -54,18 +64,24 @@
 <script>
   const SYNC_TOKEN_KEY = 'std_case_gh_token';
   const SYNC_GIST_KEY = 'std_case_gh_gist';
+  function calcStatsFor(st, prefixes) {
+    let ok = 0, conf = 0, miss = 0;
+    Object.keys(st).forEach(k => {
+      if (!prefixes.some(p => k.startsWith(p))) return;
+      if (st[k] === 1) ok++; else if (st[k] === 2) conf++; else if (st[k] === 3) miss++;
+    });
+    return `✅ ${ok} · 🔺 ${conf} · ❌ ${miss}`;
+  }
   function refreshStats() {
     let st = {};
     try { st = JSON.parse(localStorage.getItem('std_case_status_v3') || '{}'); } catch (e) {}
+    document.querySelectorAll('.hub-group-stat').forEach(el => {
+      const prefixes = el.getAttribute('data-subjs').split(',').map(s => 'case_' + s + '_');
+      el.textContent = calcStatsFor(st, prefixes);
+    });
     document.querySelectorAll('.hub-stat').forEach(el => {
       const subj = el.getAttribute('data-subj');
-      const prefix = 'case_' + subj + '_';
-      let ok = 0, conf = 0, miss = 0;
-      Object.keys(st).forEach(k => {
-        if (!k.startsWith(prefix)) return;
-        if (st[k] === 1) ok++; else if (st[k] === 2) conf++; else if (st[k] === 3) miss++;
-      });
-      el.textContent = `✅ ${ok} · 🔺 ${conf} · ❌ ${miss}`;
+      el.textContent = calcStatsFor(st, ['case_' + subj + '_']);
     });
     const t = localStorage.getItem(SYNC_TOKEN_KEY) || '';
     const g = localStorage.getItem(SYNC_GIST_KEY) || '';
