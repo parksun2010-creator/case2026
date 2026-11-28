@@ -298,6 +298,14 @@
     background-color: #ca8a04;
     color: #ffffff;
   }
+  body.hl-touch-active .editable,
+  body.hl-touch-active .memo-box,
+  body.hl-touch-active .toc-memo {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
   details.toc-section {
     background: var(--card-bg);
     border: 1px solid var(--border-color);
@@ -21610,15 +21618,22 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     });
   }
 
-  // 연속 형광펜 모드 (ON 상태에서 드래그로 칠하기 / 이미 칠해진 부분 일부만 드래그해도 전체 지우기)
+  // 연속 형광펜 모드: PC는 마우스 드래그 즉시 적용 / 모바일은 꾹 누르기 없이 손가락 대고 바로 쓱 긋는 즉시 펜 모드
   const hlUndoStack = [];
+  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
   function toggleHighlightMode() {
     hlMode = !hlMode;
     const btn = document.getElementById('hlModeBtn');
     btn.classList.toggle('active', hlMode);
     btn.blur();
+    if (isTouchDevice) {
+      document.body.classList.toggle('hl-touch-active', hlMode);
+    }
     if (hlMode && editMode) toggleEditMode();
+    if (hlMode && isTouchDevice) {
+      showToast('🖍️ 펜 모드 ON: 꾹 누르지 말고 바로 손가락으로 쓱 그으세요! (지울 땐 톡 탭)');
+    }
   }
 
   function unwrapMark(mark) {
@@ -21628,24 +21643,16 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     parent.removeChild(mark);
   }
 
-  function applyHighlightFromSelection() {
-    if (!hlMode) return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
-    const text = sel.toString().trim();
-    if (!text) return;
-    const range = sel.getRangeAt(0);
-    const common = range.commonAncestorContainer;
-    const host = (common.nodeType === 1 ? common : common.parentElement).closest('.editable, .memo-box, .toc-memo');
-    if (!host) return;
-
+  function applyHighlightRange(range, host) {
+    if (!range || range.collapsed || !host) return;
     const key = host.getAttribute('data-edit-key') || (host.getAttribute('data-memo-for') ? host.getAttribute('data-memo-for') + '_memo' : null);
     const prevHtml = host.innerHTML;
 
-    // 선택 영역과 겹치는 형광펜(<mark class="hl">) 찾기
     const marksToRemove = [];
-    const startMark = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('mark.hl');
-    const endMark = (range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement).closest('mark.hl');
+    const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+    const startMark = startEl ? startEl.closest('mark.hl') : null;
+    const endMark = endEl ? endEl.closest('mark.hl') : null;
     if (startMark && host.contains(startMark)) marksToRemove.push(startMark);
     if (endMark && host.contains(endMark) && !marksToRemove.includes(endMark)) marksToRemove.push(endMark);
     host.querySelectorAll('mark.hl').forEach(m => {
@@ -21655,11 +21662,9 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     });
 
     if (marksToRemove.length > 0) {
-      // 이미 칠해진 부분이 일부라도 포함되면 해당 형광펜 전체 지우기
       marksToRemove.forEach(unwrapMark);
       host.normalize();
     } else {
-      // DOM을 뜯어내지 않는 안전한 텍스트 노드 분할 방식으로 형광펜 칠하기 (글자 손실 0%)
       const textNodes = [];
       const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null, false);
       let node;
@@ -21684,7 +21689,6 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
       });
     }
 
-    sel.removeAllRanges();
     if (key) {
       hlUndoStack.push({ host, key, prevHtml });
       if (hlUndoStack.length > 30) hlUndoStack.shift();
@@ -21692,6 +21696,20 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
       saveEdits();
       syncMemoToBoth(key, host.innerHTML, host);
     }
+  }
+
+  function applyHighlightFromSelection() {
+    if (!hlMode) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    const text = sel.toString().trim();
+    if (!text) return;
+    const range = sel.getRangeAt(0);
+    const common = range.commonAncestorContainer;
+    const host = (common.nodeType === 1 ? common : common.parentElement).closest('.editable, .memo-box, .toc-memo');
+    if (!host) return;
+    applyHighlightRange(range, host);
+    sel.removeAllRanges();
   }
 
   function undoLastHighlight() {
@@ -21707,17 +21725,99 @@ V. 법인의 어음행위</div></div><div class="row"><div class="label label-su
     showToast('↩️ 방금 형광펜 작업을 되돌렸습니다.');
   }
 
-  let hlTimer = null;
-  document.addEventListener('mouseup', () => { if (hlMode) setTimeout(applyHighlightFromSelection, 20); });
-  document.addEventListener('touchend', () => {
-    if (!hlMode) return;
-    clearTimeout(hlTimer);
-    hlTimer = setTimeout(applyHighlightFromSelection, 250);
+  // PC 마우스 드래그 즉시 적용
+  document.addEventListener('mouseup', () => {
+    if (hlMode && !isTouchDevice) setTimeout(applyHighlightFromSelection, 15);
   });
-  document.addEventListener('selectionchange', () => {
-    if (!hlMode) return;
-    clearTimeout(hlTimer);
-    hlTimer = setTimeout(applyHighlightFromSelection, 450);
+
+  // 모바일 즉시 반응 터치 펜 드래그 (꾹 누르기 대기 0초) + 1-Tap 지우기
+  function getCaretRangeAt(x, y) {
+    if (document.caretRangeFromPoint) {
+      return document.caretRangeFromPoint(x, y);
+    }
+    if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(x, y);
+      if (pos) {
+        const r = document.createRange();
+        r.setStart(pos.offsetNode, pos.offset);
+        r.collapse(true);
+        return r;
+      }
+    }
+    return null;
+  }
+
+  let touchPen = null;
+  document.addEventListener('touchstart', (ev) => {
+    if (!hlMode || ev.touches.length !== 1) { touchPen = null; return; }
+    const t = ev.touches[0];
+    const targetEl = document.elementFromPoint(t.clientX, t.clientY);
+    if (!targetEl) { touchPen = null; return; }
+    const host = targetEl.closest('.editable, .memo-box, .toc-memo');
+    if (!host) { touchPen = null; return; }
+    const startRange = getCaretRangeAt(t.clientX, t.clientY);
+    touchPen = {
+      host,
+      startX: t.clientX,
+      startY: t.clientY,
+      startRange,
+      curRange: startRange,
+      moved: false,
+      targetMark: targetEl.closest('mark.hl')
+    };
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (ev) => {
+    if (!hlMode || !touchPen || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    const dx = Math.abs(t.clientX - touchPen.startX);
+    const dy = Math.abs(t.clientY - touchPen.startY);
+    if (dx > 5 || dy > 5) touchPen.moved = true;
+    if (!touchPen.moved) return;
+    ev.preventDefault();
+
+    const cur = getCaretRangeAt(t.clientX, t.clientY);
+    if (!cur || !touchPen.startRange) return;
+    if (!touchPen.host.contains(cur.startContainer)) return;
+    touchPen.curRange = cur;
+
+    const r = document.createRange();
+    try {
+      const cmp = touchPen.startRange.compareBoundaryPoints(Range.START_TO_START, cur);
+      if (cmp <= 0) {
+        r.setStart(touchPen.startRange.startContainer, touchPen.startRange.startOffset);
+        r.setEnd(cur.startContainer, cur.startOffset);
+      } else {
+        r.setStart(cur.startContainer, cur.startOffset);
+        r.setEnd(touchPen.startRange.startContainer, touchPen.startRange.startOffset);
+      }
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      touchPen.liveRange = r;
+    } catch (e) {}
+  }, { passive: false });
+
+  document.addEventListener('touchend', () => {
+    if (!hlMode || !touchPen) return;
+    const state = touchPen;
+    touchPen = null;
+    if (state.moved && state.liveRange && !state.liveRange.collapsed) {
+      applyHighlightRange(state.liveRange, state.host);
+      window.getSelection().removeAllRanges();
+    } else if (!state.moved && state.targetMark && state.host.contains(state.targetMark)) {
+      const key = state.host.getAttribute('data-edit-key') || (state.host.getAttribute('data-memo-for') ? state.host.getAttribute('data-memo-for') + '_memo' : null);
+      const prevHtml = state.host.innerHTML;
+      unwrapMark(state.targetMark);
+      state.host.normalize();
+      if (key) {
+        hlUndoStack.push({ host: state.host, key, prevHtml });
+        if (hlUndoStack.length > 30) hlUndoStack.shift();
+        editsMap[key] = state.host.innerHTML;
+        saveEdits();
+        syncMemoToBoth(key, state.host.innerHTML, state.host);
+      }
+    }
   });
 
   function toggleEditMode() {
