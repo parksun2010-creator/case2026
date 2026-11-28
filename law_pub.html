@@ -221,12 +221,18 @@
     background: rgba(16, 185, 129, 0.08);
     border-left: 3px solid #10b981;
     border-radius: 4px;
-    font-size: 0.88em;
+    font-size: calc(13.5px * var(--font-scale));
+    line-height: 1.55;
     color: var(--text-color);
     white-space: pre-wrap;
     word-break: keep-all;
     outline: none;
     min-height: 24px;
+  }
+  .toc-memo *, .memo-box * {
+    font-size: inherit !important;
+    font-family: inherit !important;
+    line-height: inherit !important;
   }
   .toc-memo:focus {
     border-left-color: #059669;
@@ -448,7 +454,7 @@
     border-radius: 6px;
     background: var(--card-bg);
     color: var(--text-color);
-    font-size: 0.92em;
+    font-size: calc(13.5px * var(--font-scale));
     line-height: 1.55;
     outline: none;
     white-space: pre-wrap;
@@ -33375,6 +33381,51 @@
       location.reload();
     }
   }
+
+  // 내 답안·수정 영역 붙여넣기: 글씨 크기/폰트 등 외부 서식은 제거하되, 형광펜(<mark class="hl">)은 유지
+  function sanitizePastedHtmlKeepingHl(htmlStr) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = htmlStr;
+    const walk = (node) => {
+      let out = '';
+      node.childNodes.forEach(ch => {
+        if (ch.nodeType === 3) {
+          out += ch.nodeValue.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        } else if (ch.nodeType === 1) {
+          const tag = ch.tagName.toUpperCase();
+          if (tag === 'BR') {
+            out += '\n';
+          } else if (tag === 'MARK') {
+            out += '<mark class="hl">' + walk(ch) + '</mark>';
+          } else {
+            const inner = walk(ch);
+            if ((tag === 'P' || tag === 'DIV' || tag === 'LI') && out && !out.endsWith('\n')) {
+              out += '\n' + inner;
+            } else {
+              out += inner;
+            }
+          }
+        }
+      });
+      return out;
+    };
+    return walk(tmp).replace(/^\n+|\n+$/g, '').replace(/\n/g, '<br>');
+  }
+
+  document.addEventListener('paste', (ev) => {
+    const target = ev.target.closest('.memo-box, .toc-memo, .editable');
+    if (!target) return;
+    if (!ev.clipboardData || !ev.clipboardData.getData) return;
+    ev.preventDefault();
+    const htmlData = ev.clipboardData.getData('text/html') || '';
+    if (htmlData && /<mark/i.test(htmlData)) {
+      const cleanHtml = sanitizePastedHtmlKeepingHl(htmlData);
+      document.execCommand('insertHTML', false, cleanHtml);
+    } else {
+      const text = ev.clipboardData.getData('text/plain') || '';
+      document.execCommand('insertText', false, text);
+    }
+  });
 
   window.addEventListener('DOMContentLoaded', () => {
     syncTopBarPadding();
