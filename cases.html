@@ -89,6 +89,8 @@
   .btn-warn.active { background: #d97706; color: #fff; border-color: #d97706; }
   .btn-danger.active { background: #dc2626; color: #fff; border-color: #dc2626; }
   .btn-mix.active { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+  .btn-mission { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+  .btn-mission.active { background: #f59e0b; border-color: #d97706; color: #fff; }
   .btn-hl.active { background: #eab308; color: #1e293b; border-color: #ca8a04; }
   .btn-edit.active { background: #059669; color: #fff; border-color: #059669; }
   .btn-ok { background: #059669; color: #fff; border-color: #059669; }
@@ -166,6 +168,26 @@
   .toc-memo *, .memo-box * { font-size: inherit !important; font-family: inherit !important; line-height: inherit !important; }
   .toc-memo:empty::before { content: "📝 내 답안 바로 적기..."; color: var(--muted-color); font-size: 0.9em; }
   body.hide-toc-memo .toc-memo { display: none; }
+  body.hide-toc-memo .toc-item.show-memo .toc-memo { display: block; }
+  .status-row { display: inline-flex; gap: 3px; align-items: center; }
+  .st-chip {
+    background: var(--card-bg); border: 1px solid var(--border-color); color: var(--muted-color);
+    padding: 3px 6px; border-radius: 5px; font-size: 0.78em; font-weight: 700;
+    cursor: pointer; line-height: 1.2; opacity: 0.55;
+  }
+  .st-chip.active { opacity: 1; color: #fff; }
+  .st-chip[data-st="0"].active { background: #64748b; border-color: #64748b; }
+  .st-chip[data-st="1"].active { background: #2563eb; border-color: #2563eb; }
+  .st-chip[data-st="4"].active { background: #059669; border-color: #059669; }
+  .st-chip[data-st="2"].active { background: #d97706; border-color: #d97706; }
+  .st-chip[data-st="3"].active { background: #dc2626; border-color: #dc2626; }
+  .toc-right-btns { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; flex-shrink: 0; }
+  .mini-ans-btn {
+    background: var(--header-bg); border: 1px solid var(--border-color);
+    color: var(--text-color); padding: 2px 7px; border-radius: 5px;
+    font-size: 0.74em; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .mini-ans-btn.active { background: #10b981; border-color: #10b981; color: #fff; }
   .card {
     background: var(--card-bg); border: 1px solid var(--border-color);
     border-radius: 10px; margin-bottom: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
@@ -273,10 +295,11 @@
   <div class="toolbar">
     <button class="btn" id="filterUnstudiedBtn" onclick="setStatusFilter('0')">⬜ 미학습 (<span id="unstudiedCount">0</span>)</button>
     <button class="btn btn-learn" id="filterLearnedBtn" onclick="setStatusFilter('1')">📘 학습 (<span id="learnedCount">0</span>)</button>
-    <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')">🏆 완료 (<span id="masteredCount">0</span>)</button>
+    <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')">⭕ 완료 (<span id="masteredCount">0</span>)</button>
     <button class="btn btn-warn" id="filterConfusedBtn" onclick="setStatusFilter('2')">🔺 헷갈림 (<span id="confusedCount">0</span>)</button>
     <button class="btn btn-danger" id="filterMissedBtn" onclick="setStatusFilter('3')">❌ 미암기 (<span id="missedCount">0</span>)</button>
     <button class="btn btn-mix" id="filterNeedBtn" onclick="setStatusFilter('23')">🔥 헷갈림+미암기 (<span id="needCount">0</span>)</button>
+    <button class="btn btn-mission" id="missionBtn" onclick="toggleMissionMode()">🎯 복습 시작</button>
     <button class="btn" onclick="shuffleCases()">🔀 섞기</button>
     <button class="btn" onclick="resetOrder()">↺ 원순서</button>
     <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
@@ -409,6 +432,8 @@
   let currentView = 'all';
   let currentSubject = 'ALL';
   let statusFilter = 'ALL';
+  let missionMode = false;
+  let missionDoneIds = new Set();
   let fontScale = 1.0;
   let editMode = false;
   let hlMode = false;
@@ -483,10 +508,10 @@
     recomputeAndRender();
   }
   function setStatusFilter(mode) {
-    statusFilter = (statusFilter === mode) ? 'ALL' : mode;
+    statusFilter = (mode === 'ALL' || statusFilter === mode) ? 'ALL' : mode;
     displayLimit = PAGE_STEP;
     const tb = (id, m) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', statusFilter === m); };
-    tb('filterUnstudiedBtn', '0'); tb('filterLearnedBtn', '1'); tb('filterMasteredBtn', '4');
+    tb('filterAllBtn', 'ALL'); tb('filterUnstudiedBtn', '0'); tb('filterLearnedBtn', '1'); tb('filterMasteredBtn', '4');
     tb('filterConfusedBtn', '2'); tb('filterMissedBtn', '3'); tb('filterNeedBtn', '23');
     recomputeAndRender();
   }
@@ -531,6 +556,7 @@
     document.getElementById('needCount').textContent = c2 + c3;
 
     filteredCases = inSubj.filter(c => {
+      if (missionMode && missionDoneIds.has(c.id)) return false;
       const st = Number(statusMap[c.id] || 0);
       if (statusFilter === '0' && st !== 0) return false;
       if (statusFilter === '1' && st !== 1) return false;
@@ -568,7 +594,10 @@
           ${tIssueHtml}
           <div class="toc-memo" contenteditable="true" data-memo-for="${c.id}">${memoVal}</div>
         </div>
-        <button class="status-btn" data-status="${st}" onclick="cycleStatus('${c.id}', event)">${statusLabel(st)}</button>
+        <div class="toc-right-btns">
+          ${statusRowHtml(c.id, st)}
+          <button class="mini-ans-btn" onclick="toggleSingleTocMemo('${c.id}', event)">👁️ 답안</button>
+        </div>
       </li>`;
     }).join('');
 
@@ -605,7 +634,7 @@
               <span class="card-no">[${esc(c.s)} #${esc(c.n)}]</span>
               <span class="editable" data-edit-key="${c.id}_title" ${editAttr}>${titleHtml}</span>
             </div>
-            <button class="status-btn" data-status="${st}" onclick="cycleStatus('${c.id}', event)">${statusLabel(st)}</button>
+            ${statusRowHtml(c.id, st)}
           </div>
           ${issueHtml}
           <div class="card-step-bar">
@@ -626,7 +655,7 @@
     }).join('');
 
     document.getElementById('tocList').innerHTML = tocHtml;
-    document.getElementById('casesList').innerHTML = cardsHtml || '<div class="loading-box">조건에 맞는 판례가 없습니다.</div>';
+    document.getElementById('casesList').innerHTML = cardsHtml || (missionMode ? '<div class="loading-box">🎉 오늘의 복습 과제를 모두 해결했습니다! <button class="btn btn-mission" onclick="toggleMissionMode()">복습 모드 종료</button></div>' : '<div class="loading-box">조건에 맞는 판례가 없습니다.</div>');
     const remain = filteredCases.length - slice.length;
     const moreText = `➕ 다음 ${Math.min(PAGE_STEP, remain)}건 더 보기 (남은 ${remain}건)`;
     const tmb = document.getElementById('tocMoreBar');
@@ -672,13 +701,66 @@
     if (cm && cm !== src) cm.innerHTML = htmlVal;
   }
 
-  function cycleStatus(id, ev) {
+  function toggleMissionMode() {
+    missionMode = !missionMode;
+    missionDoneIds.clear();
+    if (missionMode) {
+      const ids = allCases.map(c => c.id);
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]];
+      }
+      shuffledOrder = ids;
+      displayLimit = PAGE_STEP;
+    } else {
+      shuffledOrder = null;
+      displayLimit = PAGE_STEP;
+    }
+    const b = document.getElementById('missionBtn');
+    if (b) {
+      b.classList.toggle('active', missionMode);
+      b.textContent = missionMode ? '🎯 복습 중 (종료)' : '🎯 복습 시작';
+    }
+    showToast(missionMode ? '🎯 복습 시작! (자동 섞임) [⭕/🔺/❌]를 누르면 저장 후 사라집니다.' : '복습 모드를 종료하고 원래 순서로 돌아왔습니다.');
+    recomputeAndRender();
+  }
+  function statusRowHtml(id, st) {
+    if (st === 0) {
+      return `<div class="status-row"><button class="st-chip active" data-st="1" title="학습 시작" onclick="setStatusDirect('${id}',1,event)">📘 학습</button></div>`;
+    }
+    return `<div class="status-row">
+      <button class="st-chip ${st===4?'active':''}" data-st="4" title="완료" onclick="setStatusDirect('${id}',4,event)">⭕</button>
+      <button class="st-chip ${st===2?'active':''}" data-st="2" title="헷갈림" onclick="setStatusDirect('${id}',2,event)">🔺</button>
+      <button class="st-chip ${st===3?'active':''}" data-st="3" title="미암기" onclick="setStatusDirect('${id}',3,event)">❌</button>
+    </div>`;
+  }
+  function setStatusDirect(id, st, ev) {
     if (ev) ev.stopPropagation();
     const cur = Number(statusMap[id] || 0);
-    const next = STATUS_CYCLE[(STATUS_CYCLE.indexOf(cur) + 1) % STATUS_CYCLE.length];
-    if (next === 0) delete statusMap[id]; else statusMap[id] = next;
+    if (missionMode && st !== 1) {
+      statusMap[id] = st;
+      missionDoneIds.add(id);
+      saveStatus();
+      recomputeAndRender();
+      return;
+    }
+    // 일반 모드에서 같은 버튼을 다시 누르면 취소되면서 '📘 학습(1)' 상태로 복귀
+    statusMap[id] = (cur === st && st !== 1) ? 1 : st;
     saveStatus();
     recomputeAndRender();
+  }
+  function toggleSingleTocMemo(id, ev) {
+    if (ev) ev.stopPropagation();
+    const item = document.querySelector(`.toc-item[data-id="${id}"]`);
+    if (!item) return;
+    if (!document.body.classList.contains('hide-toc-memo')) {
+      document.body.classList.add('hide-toc-memo');
+      document.getElementById('toggleTocMemoBtn').textContent = '📝 목차 답안 보이기';
+      item.classList.add('show-memo');
+    } else {
+      item.classList.toggle('show-memo');
+    }
+    const btn = item.querySelector('.mini-ans-btn');
+    if (btn) btn.classList.toggle('active', item.classList.contains('show-memo'));
   }
   function toggleCard(id, ev) {
     if (ev) ev.stopPropagation();

@@ -88,6 +88,8 @@
   .btn-warn.active { background: #d97706; color: #fff; border-color: #d97706; }
   .btn-danger.active { background: #dc2626; color: #fff; border-color: #dc2626; }
   .btn-mix.active { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+  .btn-mission { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+  .btn-mission.active { background: #f59e0b; border-color: #d97706; color: #fff; }
   .btn-hl.active { background: #eab308; color: #1e293b; border-color: #ca8a04; }
   .btn-edit.active { background: #059669; color: #fff; border-color: #059669; }
   .btn-ok { background: #059669; color: #fff; border-color: #059669; }
@@ -291,6 +293,39 @@
     font-size: 0.9em;
   }
   body.hide-toc-memo .toc-memo { display: none; }
+  body.hide-toc-memo .toc-item.show-memo .toc-memo { display: block; }
+  .status-row { display: inline-flex; gap: 3px; align-items: center; }
+  .st-chip {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--muted-color);
+    padding: 3px 6px;
+    border-radius: 5px;
+    font-size: 0.78em;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.2;
+    opacity: 0.55;
+  }
+  .st-chip.active { opacity: 1; color: #fff; }
+  .st-chip[data-st="0"].active { background: #64748b; border-color: #64748b; }
+  .st-chip[data-st="1"].active { background: #2563eb; border-color: #2563eb; }
+  .st-chip[data-st="4"].active { background: #059669; border-color: #059669; }
+  .st-chip[data-st="2"].active { background: #d97706; border-color: #d97706; }
+  .st-chip[data-st="3"].active { background: #dc2626; border-color: #dc2626; }
+  .toc-right-btns { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; flex-shrink: 0; }
+  .mini-ans-btn {
+    background: var(--header-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 0.74em;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mini-ans-btn.active { background: #10b981; border-color: #10b981; color: #fff; }
   .card {
     background: var(--card-bg);
     border: 1px solid var(--border-color);
@@ -498,14 +533,14 @@
   <!-- 2줄: 세부 과목/영역 (선택 시 표시) -->
   <div class="sub-bar" id="subBar" style="display:none;"></div>
 
-  <!-- 3줄: 5단계 상태 필터 + 동작 버튼 -->
+  <!-- 3줄: 상태 필터 + 동작 버튼 (복습하기는 기본 학습 상태라 미학습 제거) -->
   <div class="toolbar">
-    <button class="btn" id="filterUnstudiedBtn" onclick="setStatusFilter('0')">⬜ 미학습 (<span id="unstudiedCount">0</span>)</button>
     <button class="btn btn-learn" id="filterLearnedBtn" onclick="setStatusFilter('1')">📘 학습 (<span id="learnedCount">0</span>)</button>
-    <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')">🏆 완료 (<span id="masteredCount">0</span>)</button>
+    <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')">⭕ 완료 (<span id="masteredCount">0</span>)</button>
     <button class="btn btn-warn" id="filterConfusedBtn" onclick="setStatusFilter('2')">🔺 헷갈림 (<span id="confusedCount">0</span>)</button>
     <button class="btn btn-danger" id="filterMissedBtn" onclick="setStatusFilter('3')">❌ 미암기 (<span id="missedCount">0</span>)</button>
     <button class="btn btn-mix" id="filterNeedBtn" onclick="setStatusFilter('23')">🔥 헷갈림+미암기 (<span id="needCount">0</span>)</button>
+    <button class="btn btn-mission" id="missionBtn" onclick="toggleMissionMode()">🎯 복습 시작</button>
     <button class="btn" onclick="shuffleOrder()">🔀 섞기</button>
     <button class="btn" onclick="resetOrder()">↺ 원순서</button>
     <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
@@ -665,6 +700,8 @@
   let currentGroup = 'ALL';
   let currentSub = 'ALL';
   let statusFilter = 'ALL';
+  let missionMode = false;
+  let missionDoneIds = new Set();
   let fontScale = 1.0;
   let editMode = false;
   let hlMode = false;
@@ -729,11 +766,14 @@
   function toggleDark() { document.body.classList.toggle('dark-mode'); }
 
   function statusLabel(st) {
-    if (st === 1) return '📘 학습';
     if (st === 4) return '🏆 학습완료';
     if (st === 2) return '🔺 헷갈림';
     if (st === 3) return '❌ 미암기';
-    return '⬜ 미학습';
+    return '📘 학습';
+  }
+  function normStatus(st) {
+    const n = Number(st || 1);
+    return (n === 4 || n === 2 || n === 3) ? n : 1;
   }
 
   function escapeHtml(s) {
@@ -787,9 +827,9 @@
   }
 
   function setStatusFilter(mode) {
-    statusFilter = (statusFilter === mode) ? 'ALL' : mode;
+    statusFilter = (mode === 'ALL' || statusFilter === mode) ? 'ALL' : mode;
     const toggleBtn = (id, m) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', statusFilter === m); };
-    toggleBtn('filterUnstudiedBtn', '0');
+    toggleBtn('filterAllBtn', 'ALL');
     toggleBtn('filterLearnedBtn', '1');
     toggleBtn('filterMasteredBtn', '4');
     toggleBtn('filterConfusedBtn', '2');
@@ -823,15 +863,62 @@
     renderAll();
   }
 
-  function cycleStatus(id, ev) {
+  function toggleMissionMode() {
+    missionMode = !missionMode;
+    missionDoneIds.clear();
+    if (missionMode) {
+      const ids = items.map(it => it.id);
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]];
+      }
+      shuffledOrder = ids;
+    } else {
+      shuffledOrder = null;
+    }
+    const b = document.getElementById('missionBtn');
+    if (b) {
+      b.classList.toggle('active', missionMode);
+      b.textContent = missionMode ? '🎯 복습 중 (종료)' : '🎯 복습 시작';
+    }
+    showToast(missionMode ? '🎯 복습 시작! (자동 섞임) [⭕/🔺/❌]를 누르면 저장 후 사라집니다.' : '복습 모드를 종료하고 원래 순서로 돌아왔습니다.');
+    renderAll();
+  }
+  function statusRowHtml(id, st) {
+    return `<div class="status-row">
+      <button class="st-chip ${st===4?'active':''}" data-st="4" title="완료" onclick="setStatusDirect('${id}',4,event)">⭕</button>
+      <button class="st-chip ${st===2?'active':''}" data-st="2" title="헷갈림" onclick="setStatusDirect('${id}',2,event)">🔺</button>
+      <button class="st-chip ${st===3?'active':''}" data-st="3" title="미암기" onclick="setStatusDirect('${id}',3,event)">❌</button>
+    </div>`;
+  }
+  function setStatusDirect(id, st, ev) {
     if (ev) ev.stopPropagation();
     const it = items.find(x => x.id === id);
     if (!it) return;
-    const cur = Number(it.status || 0);
-    const next = STATUS_CYCLE[(STATUS_CYCLE.indexOf(cur) + 1) % STATUS_CYCLE.length];
-    it.status = next;
-    saveItems();
+    if (missionMode) {
+      it.status = st;
+      missionDoneIds.add(id);
+      saveItems(true, it.group);
+      renderAll();
+      return;
+    }
+    const cur = normStatus(it.status);
+    it.status = (cur === st) ? 1 : st;
+    saveItems(true, it.group);
     renderAll();
+  }
+  function toggleSingleTocMemo(id, ev) {
+    if (ev) ev.stopPropagation();
+    const item = document.querySelector(`.toc-item[data-id="${id}"]`);
+    if (!item) return;
+    if (!document.body.classList.contains('hide-toc-memo')) {
+      document.body.classList.add('hide-toc-memo');
+      document.getElementById('toggleTocMemoBtn').textContent = '📝 목차 답안 보이기';
+      item.classList.add('show-memo');
+    } else {
+      item.classList.toggle('show-memo');
+    }
+    const btn = item.querySelector('.mini-ans-btn');
+    if (btn) btn.classList.toggle('active', item.classList.contains('show-memo'));
   }
 
   function toggleCard(id, ev) {
@@ -901,12 +988,11 @@
       return true;
     });
 
-    let c0 = 0, c1 = 0, c4 = 0, c2 = 0, c3 = 0;
+    let c1 = 0, c4 = 0, c2 = 0, c3 = 0;
     inScope.forEach(it => {
-      const st = Number(it.status || 0);
-      if (st === 1) c1++; else if (st === 4) c4++; else if (st === 2) c2++; else if (st === 3) c3++; else c0++;
+      const st = normStatus(it.status);
+      if (st === 4) c4++; else if (st === 2) c2++; else if (st === 3) c3++; else c1++;
     });
-    document.getElementById('unstudiedCount').textContent = c0;
     document.getElementById('learnedCount').textContent = c1;
     document.getElementById('masteredCount').textContent = c4;
     document.getElementById('confusedCount').textContent = c2;
@@ -914,8 +1000,8 @@
     document.getElementById('needCount').textContent = c2 + c3;
 
     const visible = inScope.filter(it => {
-      const st = Number(it.status || 0);
-      if (statusFilter === '0' && st !== 0) return false;
+      if (missionMode && missionDoneIds.has(it.id)) return false;
+      const st = normStatus(it.status);
       if (statusFilter === '1' && st !== 1) return false;
       if (statusFilter === '4' && st !== 4) return false;
       if (statusFilter === '2' && st !== 2) return false;
@@ -934,13 +1020,15 @@
 
     if (visible.length === 0) {
       tocList.innerHTML = '';
-      casesList.innerHTML = `<div class="empty-state">등록된 복습 항목이 없습니다.<br><br><button class="btn btn-accent" onclick="openAddModal()">➕ 새 내용 추가하기</button></div>`;
+      casesList.innerHTML = missionMode
+        ? `<div class="empty-state">🎉 오늘의 복습 과제를 모두 해결했습니다!<br><br><button class="btn btn-mission" onclick="toggleMissionMode()">복습 모드 종료</button></div>`
+        : `<div class="empty-state">등록된 복습 항목이 없습니다.<br><br><button class="btn btn-accent" onclick="openAddModal()">➕ 새 내용 추가하기</button></div>`;
       return;
     }
 
     const editAttr = editMode ? 'contenteditable="true"' : 'contenteditable="false"';
     tocList.innerHTML = visible.map(it => {
-      const st = Number(it.status || 0);
+      const st = normStatus(it.status);
       const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
       const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
       const issueHtml = it.issue ? `<div class="toc-issue editable" data-id="${it.id}" data-field="issue" ${editAttr}>📌 ${it.issue}</div>` : '';
@@ -953,12 +1041,15 @@
             ${issueHtml}
             <div class="toc-memo" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
           </div>
-          <button class="status-btn" data-status="${st}" onclick="cycleStatus('${it.id}', event)">${statusLabel(st)}</button>
+          <div class="toc-right-btns">
+            ${statusRowHtml(it.id, st)}
+            <button class="mini-ans-btn" onclick="toggleSingleTocMemo('${it.id}', event)">👁️ 답안</button>
+          </div>
         </li>`;
     }).join('');
 
     casesList.innerHTML = visible.map(it => {
-      const st = Number(it.status || 0);
+      const st = normStatus(it.status);
       const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
       const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
       const openCls = openCardIds.has(it.id) ? 'is-open' : '';
@@ -976,7 +1067,7 @@
                 <span class="toc-badge">${escapeHtml(badge)}</span>
                 <span class="editable" data-id="${it.id}" data-field="title" ${editAttr}>${it.title}</span>
               </div>
-              <button class="status-btn" data-status="${st}" onclick="cycleStatus('${it.id}', event)">${statusLabel(st)}</button>
+              ${statusRowHtml(it.id, st)}
             </div>
             ${issuePrev}
             <div class="card-step-bar">
@@ -1101,7 +1192,7 @@
       saveItems(true, data.group);
       showToast('✅ 항목이 수정되었습니다.');
     } else {
-      items.unshift({ id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 0, ...data });
+      items.unshift({ id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 1, ...data });
       saveItems(true, data.group);
       showToast('✅ 새 항목이 추가되었습니다.');
     }
