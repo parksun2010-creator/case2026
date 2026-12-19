@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>📝 내 학습 복습하기</title>
+<style>
+  :root {
+    --bg-color: #f8fafc;
+    --card-bg: #ffffff;
+    --text-color: #1e293b;
+    --muted-color: #64748b;
+    --border-color: #cbd5e1;
+    --header-bg: #f1f5f9;
+    --primary-color: #2563eb;
+    --accent-color: #7c3aed;
+    --font-scale: 1.0;
+  }
+  body.dark-mode {
+    --bg-color: #0f172a;
+    --card-bg: #1e293b;
+    --text-color: #f1f5f9;
+    --muted-color: #94a3b8;
+    --border-color: #334155;
+    --header-bg: #1e293b;
+    --primary-color: #60a5fa;
+    --accent-color: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    line-height: 1.65;
+    font-size: calc(15px * var(--font-scale));
+    padding-bottom: 100px;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  header.top-bar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background-color: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+    padding: 8px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .top-title {
+    font-weight: 700;
+    font-size: 1.0em;
+    color: var(--accent-color);
+    white-space: nowrap;
+  }
+  .top-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+  }
+  .btn {
+    background: var(--header-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 0.85em;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .btn.active { background: var(--primary-color); color: #fff; border-color: var(--primary-color); }
+  .btn-accent { background: var(--accent-color); color: #fff; border-color: var(--accent-color); }
+  .btn-learn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .btn-master.active { background: #059669; color: #fff; border-color: #059669; }
+  .btn-warn.active { background: #d97706; color: #fff; border-color: #d97706; }
+  .btn-danger.active { background: #dc2626; color: #fff; border-color: #dc2626; }
+  .btn-mix.active { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+  .btn-hl.active { background: #eab308; color: #1e293b; border-color: #ca8a04; }
+  .btn-edit.active { background: #059669; color: #fff; border-color: #059669; }
+  .btn-ok { background: #059669; color: #fff; border-color: #059669; }
+  .btn-del { color: #dc2626; border-color: #fca5a5; }
+  mark.hl {
+    background-color: #fef08a;
+    color: #1e293b;
+    padding: 0 2px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  body.dark-mode mark.hl { background-color: #ca8a04; color: #fff; }
+  body.hl-touch-active .editable,
+  body.hl-touch-active .memo-box,
+  body.hl-touch-active .toc-memo {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .search-box {
+    padding: 10px 16px;
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+  }
+  .search-input {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--header-bg);
+    color: var(--text-color);
+    font-size: 0.9em;
+  }
+  .subject-bar {
+    background: var(--bg-color);
+    border-bottom: 1px solid var(--border-color);
+    padding: 8px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .sub-bar {
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+    padding: 6px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+    font-size: 0.92em;
+  }
+  .toolbar {
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+    padding: 8px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .container { max-width: 820px; margin: 0 auto; padding: 12px; }
+  .floating-bar {
+    position: fixed;
+    top: 120px; right: 8px;
+    z-index: 150;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    padding: 5px;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.16);
+    opacity: 0.88;
+    transition: opacity 0.15s;
+  }
+  .floating-bar.collapsed {
+    opacity: 0.72;
+    padding: 3px;
+    border-radius: 999px;
+  }
+  .floating-bar.collapsed .fl-item { display: none; }
+  .floating-bar.collapsed > .btn:first-child {
+    width: 32px; height: 32px; padding: 0;
+    justify-content: center; border-radius: 50%;
+    font-size: 0.9em;
+  }
+  @media (max-width: 600px) {
+    .floating-bar {
+      right: 6px;
+      padding: 4px;
+      gap: 4px;
+      border-radius: 10px;
+    }
+    .floating-bar .btn {
+      font-size: 0.72em;
+      padding: 4px 6px;
+    }
+    .floating-bar.collapsed > .btn:first-child {
+      width: 30px; height: 30px;
+      font-size: 0.85em;
+    }
+  }
+  .toast-msg {
+    position: fixed;
+    bottom: 24px; left: 50%;
+    transform: translateX(-50%);
+    background: #1e293b; color: #fff;
+    padding: 9px 16px; border-radius: 999px;
+    font-size: 0.88em; font-weight: 600;
+    z-index: 1000;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    display: none;
+  }
+  .toast-msg.show { display: block; }
+  details.toc-section {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    margin-bottom: 16px;
+    padding: 12px;
+  }
+  details.toc-section summary {
+    font-weight: 700;
+    color: var(--accent-color);
+    cursor: pointer;
+    font-size: 1.02em;
+  }
+  .toc-list {
+    margin-top: 10px;
+    list-style: none;
+    max-height: 440px;
+    overflow-y: auto;
+  }
+  .toc-item {
+    padding: 8px 4px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.88em;
+  }
+  .toc-item.is-confused { background: rgba(217, 119, 6, 0.07); }
+  .toc-item.is-missed { background: rgba(220, 38, 38, 0.07); }
+  .toc-item.just-visited {
+    background: rgba(124, 58, 237, 0.12);
+    border-left: 3px solid var(--accent-color);
+    padding-left: 6px;
+  }
+  .toc-link-wrap { flex: 1; min-width: 0; }
+  .toc-item a {
+    color: var(--text-color);
+    text-decoration: none;
+    display: block;
+    font-weight: 700;
+  }
+  .toc-item a:hover { color: var(--accent-color); }
+  .toc-badge {
+    display: inline-block;
+    font-size: 0.78em;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-right: 4px;
+    background: rgba(124, 58, 237, 0.12);
+    color: var(--accent-color);
+  }
+  .toc-issue {
+    font-size: 0.88em;
+    color: var(--muted-color);
+    margin-top: 2px;
+    text-align: justify;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+  .toc-memo {
+    margin-top: 4px;
+    padding: 5px 8px;
+    background: rgba(16, 185, 129, 0.08);
+    border-left: 3px solid #10b981;
+    border-radius: 4px;
+    font-size: calc(13.5px * var(--font-scale));
+    line-height: 1.55;
+    color: var(--text-color);
+    white-space: pre-wrap;
+    word-break: normal;
+    outline: none;
+    min-height: 24px;
+  }
+  .toc-memo *, .memo-box * {
+    font-size: inherit !important;
+    font-family: inherit !important;
+    line-height: inherit !important;
+  }
+  .toc-memo:empty::before {
+    content: "📝 내 답안 바로 적기...";
+    color: var(--muted-color);
+    font-size: 0.9em;
+  }
+  body.hide-toc-memo .toc-memo { display: none; }
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    margin-bottom: 14px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .card.is-confused { border-color: #f59e0b; box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); }
+  .card.is-missed { border-color: #ef4444; box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.25); }
+  .card-header {
+    background: var(--header-bg);
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .card-header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .card-title-wrap {
+    font-weight: 700;
+    font-size: 1.03em;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    flex: 1;
+  }
+  .card-issue-preview {
+    font-size: 0.88em;
+    color: #b45309;
+    font-weight: 600;
+    background: rgba(245, 158, 11, 0.1);
+    padding: 4px 8px;
+    border-radius: 6px;
+    text-align: justify;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+  body.dark-mode .card-issue-preview { color: #fbbf24; background: rgba(245, 158, 11, 0.15); }
+  .card-step-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .step-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.8em;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .step-btn.open { background: var(--primary-color); color: #fff; border-color: var(--primary-color); }
+  .status-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--muted-color);
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.78em;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .status-btn[data-status="1"] { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .status-btn[data-status="4"] { background: #059669; border-color: #059669; color: #fff; }
+  .status-btn[data-status="2"] { background: #d97706; border-color: #d97706; color: #fff; }
+  .status-btn[data-status="3"] { background: #dc2626; border-color: #dc2626; color: #fff; }
+  .memo-panel {
+    display: block;
+    padding: 10px 16px;
+    background: rgba(16, 185, 129, 0.05);
+    border-top: 1px dashed var(--border-color);
+  }
+  .memo-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.84em;
+    font-weight: 700;
+    color: #059669;
+    margin-bottom: 6px;
+  }
+  .memo-box {
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--card-bg);
+    color: var(--text-color);
+    font-size: calc(13.5px * var(--font-scale));
+    line-height: 1.55;
+    outline: none;
+    white-space: pre-wrap;
+    word-break: normal;
+  }
+  .memo-box:empty::before {
+    content: "여기에 핵심 키워드/결론을 적어두세요 (자동 저장)...";
+    color: var(--muted-color);
+  }
+  .card-body {
+    padding: 12px 16px;
+    display: none;
+    border-top: 1px solid var(--border-color);
+  }
+  .card.is-open .card-body { display: block; }
+  .row { display: flex; padding: 8px 0; border-bottom: 1px solid var(--header-bg); }
+  .row:last-child { border-bottom: none; }
+  .label { width: 72px; flex-shrink: 0; font-weight: 700; font-size: 0.9em; color: #475569; }
+  .val { flex: 1; text-align: justify; word-break: normal; overflow-wrap: break-word; white-space: pre-wrap; }
+  .editable[contenteditable="true"] {
+    outline: 1.5px dashed var(--primary-color);
+    border-radius: 4px;
+    padding: 2px 4px;
+    background: rgba(37, 99, 235, 0.04);
+  }
+  .back-toc-row {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .empty-state {
+    text-align: center;
+    padding: 40px 16px;
+    color: var(--muted-color);
+    background: var(--card-bg);
+    border: 1px dashed var(--border-color);
+    border-radius: 12px;
+  }
+  .modal-backdrop {
+    visibility: hidden; opacity: 0; pointer-events: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.55);
+    z-index: 999;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+    will-change: opacity;
+  }
+  .modal-backdrop.show { visibility: visible; opacity: 1; pointer-events: auto; }
+  .modal-box {
+    background: var(--card-bg);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    max-width: 560px; width: 100%;
+    max-height: 90vh; overflow-y: auto;
+    padding: 16px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+  }
+  .form-label { display: block; font-size: 0.82em; font-weight: 700; margin: 8px 0 4px; }
+  .form-input, .form-textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--header-bg);
+    color: var(--text-color);
+    font-size: 0.9em;
+    font-family: inherit;
+  }
+  .form-textarea { min-height: 80px; resize: vertical; }
+  .chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>
+</head>
+<body>
+  <header class="top-bar" id="topBar">
+    <div class="top-title">📝 내 학습 복습하기</div>
+    <div class="top-controls">
+      <button class="btn" tabindex="-1" onclick="adjustFont(-0.1)">A-</button>
+      <button class="btn" tabindex="-1" onclick="adjustFont(0.1)">A+</button>
+      <button class="btn" tabindex="-1" onclick="toggleDark()">🌙</button>
+    </div>
+  </header>
+
+  <div class="floating-bar collapsed" id="floatingBar">
+    <button class="btn" tabindex="-1" onclick="document.getElementById('floatingBar').classList.toggle('collapsed')" title="도구 접기/펴기">⚙️</button>
+    <button class="btn fl-item" tabindex="-1" onclick="goToToc(lastOpenedId, event)">⬆️ 목차</button>
+    <button class="btn btn-hl fl-item" tabindex="-1" id="hlModeBtn" onclick="toggleHighlightMode()">🖍️ 형광펜</button>
+    <button class="btn fl-item" tabindex="-1" onclick="undoLastHighlight()">↩️ 취소</button>
+    <button class="btn btn-edit fl-item" tabindex="-1" id="editModeBtn" onclick="toggleEditMode()">✏️ 수정</button>
+  </div>
+  <div class="toast-msg" id="toastMsg"></div>
+
+  <div class="search-box">
+    <input type="text" class="search-input" id="searchInput" placeholder="제목, 쟁점, 답안, 본문, 출처 검색..." oninput="renderAll()">
+  </div>
+
+  <!-- 1줄: 홈 + 대영역(형사/민사/공법) -->
+  <div class="subject-bar" id="groupBar">
+    <a class="btn" href="index.html">🏠 홈</a>
+    <button class="btn active" data-grp="ALL" onclick="setGroup('ALL')">전체</button>
+    <button class="btn" data-grp="형사" onclick="setGroup('형사')">⚖️ 형사</button>
+    <button class="btn" data-grp="민사" onclick="setGroup('민사')">⚖️ 민사</button>
+    <button class="btn" data-grp="공법" onclick="setGroup('공법')">⚖️ 공법</button>
+    <button class="btn btn-accent" style="margin-left:auto;" onclick="openAddModal()">➕ 새 내용 추가</button>
+  </div>
+
+  <!-- 2줄: 세부 과목/영역 (선택 시 표시) -->
+  <div class="sub-bar" id="subBar" style="display:none;"></div>
+
+  <!-- 3줄: 5단계 상태 필터 + 동작 버튼 -->
+  <div class="toolbar">
+    <button class="btn" id="filterUnstudiedBtn" onclick="setStatusFilter('0')">⬜ 미학습 (<span id="unstudiedCount">0</span>)</button>
+    <button class="btn btn-learn" id="filterLearnedBtn" onclick="setStatusFilter('1')">📘 학습 (<span id="learnedCount">0</span>)</button>
+    <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')">🏆 완료 (<span id="masteredCount">0</span>)</button>
+    <button class="btn btn-warn" id="filterConfusedBtn" onclick="setStatusFilter('2')">🔺 헷갈림 (<span id="confusedCount">0</span>)</button>
+    <button class="btn btn-danger" id="filterMissedBtn" onclick="setStatusFilter('3')">❌ 미암기 (<span id="missedCount">0</span>)</button>
+    <button class="btn btn-mix" id="filterNeedBtn" onclick="setStatusFilter('23')">🔥 헷갈림+미암기 (<span id="needCount">0</span>)</button>
+    <button class="btn" onclick="shuffleOrder()">🔀 섞기</button>
+    <button class="btn" onclick="resetOrder()">↺ 원순서</button>
+    <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
+    <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 숨기기</button>
+    <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
+    <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
+    <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
+  </div>
+
+  <div class="container">
+    <details class="toc-section" id="tocSection" open>
+      <summary>📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</summary>
+      <ul class="toc-list" id="tocList"></ul>
+    </details>
+    <div id="casesList"></div>
+  </div>
+
+  <!-- 새 항목 추가/수정 모달 -->
+  <div class="modal-backdrop" id="itemModal" onclick="if(event.target===this) closeItemModal()">
+    <div class="modal-box">
+      <h3 id="itemModalTitle" style="margin-bottom:6px;">➕ 복습 항목 추가</h3>
+      <label class="form-label">대영역 (필수)</label>
+      <div class="chip-group" id="modalGroupChips">
+        <button type="button" class="btn active" data-g="형사" onclick="selectModalGroup('형사')">형사</button>
+        <button type="button" class="btn" data-g="민사" onclick="selectModalGroup('민사')">민사</button>
+        <button type="button" class="btn" data-g="공법" onclick="selectModalGroup('공법')">공법</button>
+      </div>
+      <label class="form-label">세부 과목 / 영역 (선택 — 비워두셔도 됩니다)</label>
+      <div class="chip-group" id="modalSubChips" style="margin-bottom:6px;"></div>
+      <input type="text" id="itemSubInput" class="form-input" placeholder="직접 입력 가능 (예: 형법, 민집법, 총론 등)">
+
+      <label class="form-label">제목 (필수)</label>
+      <input type="text" id="itemTitleInput" class="form-input" placeholder="예: 위법수집증거 배제법칙">
+
+      <label class="form-label">핵심 쟁점 (선택 — 목차 제목 아래 표시)</label>
+      <input type="text" id="itemIssueInput" class="form-input" placeholder="예: 독수독과 이론의 예외 인정 요건">
+
+      <label class="form-label">내 압축 답안 / 결론 (선택 — 목차·본문에서 바로 보임)</label>
+      <textarea id="itemMemoInput" class="form-textarea" style="min-height:60px;" placeholder="예: (적극) 중대한 위법이 아니면 예외적 허용..."></textarea>
+
+      <label class="form-label">출처 / 판례번호 (선택)</label>
+      <input type="text" id="itemSourceInput" class="form-input" placeholder="예: 대법원 2007. 11. 15. 선고 2007도3061 전합 / 암기장 p.123">
+
+      <label class="form-label">본문 / 상세 내용 (선택 — 3단계에서 펼쳐서 확인)</label>
+      <textarea id="itemBodyInput" class="form-textarea" style="min-height:110px;" placeholder="사실관계, 판결요지, 기본서 요약 등을 자유롭게 입력하세요..."></textarea>
+
+      <div id="itemModalMsg" style="font-size:0.84em;font-weight:700;color:#dc2626;margin-top:6px;min-height:1.1em;"></div>
+      <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;">
+        <button class="btn btn-ok" onclick="saveModalItem()">💾 저장</button>
+        <button class="btn" onclick="closeItemModal()">취소</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 백업 모달 -->
+  <div class="modal-backdrop" id="backupModal" onclick="if(event.target===this) closeBackupModal()">
+    <div class="modal-box">
+      <h3 style="margin-bottom:6px;">💾 복습하기 기록 복사 / 붙여넣기</h3>
+      <p style="font-size:0.84em;color:var(--muted-color);margin-bottom:6px;">
+        복습하기 전용 백업입니다. (기존 표준판례 기록과 완전히 분리되어 안전합니다)
+      </p>
+      <textarea class="form-textarea" id="backupTextarea" style="height:140px;font-family:monospace;"></textarea>
+      <div id="backupMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+        <button class="btn" onclick="copyReviewBackup()">📋 복사</button>
+        <button class="btn btn-ok" onclick="applyReviewBackup()">✅ 적용하기</button>
+        <button class="btn" onclick="closeBackupModal()">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gist 동기화 모달 (기존 Token / Gist ID 자동 공유, 별도 파일 review_items_sync_v1.json 사용) -->
+  <div class="modal-backdrop" id="syncModal" onclick="if(event.target===this) closeSyncModal()">
+    <div class="modal-box">
+      <h3 style="margin-bottom:6px;">☁️ GitHub Gist 자동 동기화 (복습하기 전용 파일)</h3>
+      <p style="font-size:0.84em;color:var(--muted-color);margin-bottom:10px;">
+        기존 표준판례와 <b>같은 Gist</b>를 쓰되, 별도 파일(<code>review_items_sync_v1.json</code>)에 분리 저장하므로 기존 표준판례 데이터를 덮어쓸 위험이 0%입니다.
+      </p>
+      <label class="form-label">GitHub Token</label>
+      <input type="password" id="syncTokenInput" class="form-input" placeholder="ghp_...">
+      <label class="form-label">Gist ID</label>
+      <input type="text" id="syncGistInput" class="form-input" placeholder="기존 표준판례 Gist ID (비워두면 새로 생성)">
+      <div id="syncModalMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+        <button class="btn btn-ok" onclick="saveSyncConfig()">💾 저장 및 연결</button>
+        <button class="btn" onclick="cloudPull(true)">⬇️ 가져오기</button>
+        <button class="btn" onclick="cloudPush(true)">⬆️ 올리기</button>
+        <button class="btn" onclick="closeSyncModal()">닫기</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const REVIEW_STORAGE_KEY = 'std_review_items_v1';
+  const REVIEW_UPDATED_KEY = 'std_review_updated_at';
+  const SYNC_TOKEN_KEY = 'std_case_gh_token';
+  const SYNC_GIST_KEY = 'std_case_gh_gist';
+  const REVIEW_SYNC_FILENAME = 'review_items_sync_v1.json';
+
+  const DEFAULT_SUBS = {
+    '형사': ['형법', '형사소송법'],
+    '민사': ['민법', '민사소송법', '상법'],
+    '공법': ['헌법', '행정법']
+  };
+  const STATUS_CYCLE = [0, 1, 4, 2, 3];
+
+  let items = [];
+  let currentGroup = 'ALL';
+  let currentSub = 'ALL';
+  let statusFilter = 'ALL';
+  let fontScale = 1.0;
+  let editMode = false;
+  let hlMode = false;
+  let allBodyOpen = false;
+  let lastOpenedId = null;
+  let editingItemId = null;
+  let modalGroup = '형사';
+  let shuffledOrder = null;
+  const openCardIds = new Set();
+  const hlUndoStack = [];
+  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  let syncTimer = null;
+
+  try {
+    items = JSON.parse(localStorage.getItem(REVIEW_STORAGE_KEY) || '[]');
+    if (!Array.isArray(items)) items = [];
+  } catch (e) { items = []; }
+
+  function saveItems(push = true) {
+    try {
+      localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(items));
+      localStorage.setItem(REVIEW_UPDATED_KEY, String(Date.now()));
+    } catch (e) {}
+    if (push) scheduleCloudPush();
+  }
+
+  function showToast(text) {
+    const t = document.getElementById('toastMsg');
+    if (!t) return;
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  function syncTopBarPadding() {
+    const bar = document.getElementById('topBar');
+    if (bar) document.body.style.paddingTop = bar.offsetHeight + 'px';
+  }
+  window.addEventListener('resize', syncTopBarPadding);
+
+  function adjustFont(delta) {
+    fontScale = Math.max(0.8, Math.min(1.5, fontScale + delta));
+    document.documentElement.style.setProperty('--font-scale', fontScale);
+  }
+  function toggleDark() { document.body.classList.toggle('dark-mode'); }
+
+  function statusLabel(st) {
+    if (st === 1) return '📘 학습';
+    if (st === 4) return '🏆 학습완료';
+    if (st === 2) return '🔺 헷갈림';
+    if (st === 3) return '❌ 미암기';
+    return '⬜ 미학습';
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function setGroup(grp) {
+    currentGroup = grp;
+    currentSub = 'ALL';
+    document.querySelectorAll('#groupBar [data-grp]').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-grp') === grp);
+    });
+    renderSubBar();
+    renderAll();
+  }
+
+  function setSub(sub) {
+    currentSub = sub;
+    document.querySelectorAll('#subBar [data-sub]').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-sub') === sub);
+    });
+    renderAll();
+  }
+
+  function renderSubBar() {
+    const bar = document.getElementById('subBar');
+    if (currentGroup === 'ALL') {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+    const baseSubs = DEFAULT_SUBS[currentGroup] || [];
+    const customSubs = [];
+    let hasEmpty = false;
+    items.forEach(it => {
+      if (it.group !== currentGroup) return;
+      const s = (it.sub || '').trim();
+      if (!s) hasEmpty = true;
+      else if (!baseSubs.includes(s) && !customSubs.includes(s)) customSubs.push(s);
+    });
+    const allSubs = [...baseSubs, ...customSubs];
+    let html = `<button class="btn ${currentSub === 'ALL' ? 'active' : ''}" data-sub="ALL" onclick="setSub('ALL')">전체</button>`;
+    allSubs.forEach(s => {
+      html += `<button class="btn ${currentSub === s ? 'active' : ''}" data-sub="${escapeHtml(s)}" onclick="setSub('${escapeHtml(s).replace(/'/g, "\'")}')">${escapeHtml(s)}</button>`;
+    });
+    if (hasEmpty) {
+      html += `<button class="btn ${currentSub === '__NONE__' ? 'active' : ''}" data-sub="__NONE__" onclick="setSub('__NONE__')">(세부 미지정)</button>`;
+    }
+    bar.innerHTML = html;
+    bar.style.display = 'flex';
+  }
+
+  function setStatusFilter(mode) {
+    statusFilter = (statusFilter === mode) ? 'ALL' : mode;
+    const toggleBtn = (id, m) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', statusFilter === m); };
+    toggleBtn('filterUnstudiedBtn', '0');
+    toggleBtn('filterLearnedBtn', '1');
+    toggleBtn('filterMasteredBtn', '4');
+    toggleBtn('filterConfusedBtn', '2');
+    toggleBtn('filterMissedBtn', '3');
+    toggleBtn('filterNeedBtn', '23');
+    renderAll();
+  }
+
+  function getOrderedItems() {
+    if (!shuffledOrder) return items;
+    const map = {};
+    items.forEach(it => map[it.id] = it);
+    const out = [];
+    shuffledOrder.forEach(id => { if (map[id]) { out.push(map[id]); delete map[id]; } });
+    Object.values(map).forEach(it => out.push(it));
+    return out;
+  }
+
+  function shuffleOrder() {
+    const ids = items.map(it => it.id);
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    shuffledOrder = ids;
+    renderAll();
+  }
+
+  function resetOrder() {
+    shuffledOrder = null;
+    renderAll();
+  }
+
+  function cycleStatus(id, ev) {
+    if (ev) ev.stopPropagation();
+    const it = items.find(x => x.id === id);
+    if (!it) return;
+    const cur = Number(it.status || 0);
+    const next = STATUS_CYCLE[(STATUS_CYCLE.indexOf(cur) + 1) % STATUS_CYCLE.length];
+    it.status = next;
+    saveItems();
+    renderAll();
+  }
+
+  function toggleCard(id, ev) {
+    if (ev) ev.stopPropagation();
+    if (openCardIds.has(id)) openCardIds.delete(id);
+    else openCardIds.add(id);
+    const card = document.getElementById(id);
+    if (card) {
+      card.classList.toggle('is-open', openCardIds.has(id));
+      const b = card.querySelector('.body-toggle-btn');
+      if (b) b.classList.toggle('open', openCardIds.has(id));
+    }
+  }
+
+  function toggleAllBody() {
+    allBodyOpen = !allBodyOpen;
+    if (allBodyOpen) items.forEach(it => openCardIds.add(it.id));
+    else openCardIds.clear();
+    document.getElementById('toggleAllBodyBtn').textContent = allBodyOpen ? '📖 본문 전체 닫기' : '📖 본문 전체 열기';
+    renderAll();
+  }
+
+  function toggleTocMemoVisibility() {
+    const hidden = document.body.classList.toggle('hide-toc-memo');
+    document.getElementById('toggleTocMemoBtn').textContent = hidden ? '📝 목차 답안 보이기' : '📝 목차 답안 숨기기';
+  }
+
+  function openAndScroll(id, ev) {
+    if (editMode) { if (ev) ev.preventDefault(); return; }
+    lastOpenedId = id;
+    openCardIds.add(id);
+    const card = document.getElementById(id);
+    if (card) {
+      card.classList.add('is-open');
+      const b = card.querySelector('.body-toggle-btn');
+      if (b) b.classList.add('open');
+      setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+    }
+  }
+
+  function goToToc(id, ev) {
+    if (ev) ev.stopPropagation();
+    const targetId = id || lastOpenedId;
+    const tocSec = document.getElementById('tocSection');
+    if (tocSec) { tocSec.open = true; tocSec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    document.querySelectorAll('.toc-item.just-visited').forEach(el => el.classList.remove('just-visited'));
+    if (targetId) {
+      const t = document.querySelector(`.toc-item[data-id="${targetId}"]`);
+      if (t) {
+        t.classList.add('just-visited');
+        setTimeout(() => t.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+      }
+    }
+  }
+
+  function renderAll() {
+    const q = (document.getElementById('searchInput').value || '').toLowerCase();
+    const ordered = getOrderedItems();
+
+    // 대영역/세부영역 필터된 목록 기준 카운트 계산
+    const inScope = ordered.filter(it => {
+      if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
+      if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
+        const s = (it.sub || '').trim();
+        if (currentSub === '__NONE__' ? s !== '' : s !== currentSub) return false;
+      }
+      return true;
+    });
+
+    let c0 = 0, c1 = 0, c4 = 0, c2 = 0, c3 = 0;
+    inScope.forEach(it => {
+      const st = Number(it.status || 0);
+      if (st === 1) c1++; else if (st === 4) c4++; else if (st === 2) c2++; else if (st === 3) c3++; else c0++;
+    });
+    document.getElementById('unstudiedCount').textContent = c0;
+    document.getElementById('learnedCount').textContent = c1;
+    document.getElementById('masteredCount').textContent = c4;
+    document.getElementById('confusedCount').textContent = c2;
+    document.getElementById('missedCount').textContent = c3;
+    document.getElementById('needCount').textContent = c2 + c3;
+
+    const visible = inScope.filter(it => {
+      const st = Number(it.status || 0);
+      if (statusFilter === '0' && st !== 0) return false;
+      if (statusFilter === '1' && st !== 1) return false;
+      if (statusFilter === '4' && st !== 4) return false;
+      if (statusFilter === '2' && st !== 2) return false;
+      if (statusFilter === '3' && st !== 3) return false;
+      if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      if (q) {
+        const blob = `${it.group} ${it.sub || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
+        if (!blob.includes(q)) return false;
+      }
+      return true;
+    });
+
+    document.getElementById('visibleCount').textContent = visible.length;
+    const tocList = document.getElementById('tocList');
+    const casesList = document.getElementById('casesList');
+
+    if (visible.length === 0) {
+      tocList.innerHTML = '';
+      casesList.innerHTML = `<div class="empty-state">등록된 복습 항목이 없습니다.<br><br><button class="btn btn-accent" onclick="openAddModal()">➕ 새 내용 추가하기</button></div>`;
+      return;
+    }
+
+    const editAttr = editMode ? 'contenteditable="true"' : 'contenteditable="false"';
+    tocList.innerHTML = visible.map(it => {
+      const st = Number(it.status || 0);
+      const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+      const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
+      const issueHtml = it.issue ? `<div class="toc-issue editable" data-id="${it.id}" data-field="issue" ${editAttr}>📌 ${it.issue}</div>` : '';
+      return `
+        <li class="toc-item ${stCls}" data-id="${it.id}">
+          <div class="toc-link-wrap">
+            <a href="#${it.id}" class="editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
+              <span class="toc-badge">${escapeHtml(badge)}</span>${it.title}
+            </a>
+            ${issueHtml}
+            <div class="toc-memo" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
+          </div>
+          <button class="status-btn" data-status="${st}" onclick="cycleStatus('${it.id}', event)">${statusLabel(st)}</button>
+        </li>`;
+    }).join('');
+
+    casesList.innerHTML = visible.map(it => {
+      const st = Number(it.status || 0);
+      const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+      const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
+      const openCls = openCardIds.has(it.id) ? 'is-open' : '';
+      const issuePrev = it.issue ? `<div class="card-issue-preview editable" data-id="${it.id}" data-field="issue" ${editAttr}>📌 쟁점: ${it.issue}</div>` : '';
+      const rows = [];
+      if (it.source) rows.push(`<div class="row"><div class="label">출처</div><div class="val editable" data-id="${it.id}" data-field="source" ${editAttr}>${it.source}</div></div>`);
+      if (it.body) rows.push(`<div class="row"><div class="label">본문</div><div class="val editable" data-id="${it.id}" data-field="body" ${editAttr}>${it.body}</div></div>`);
+      if (!rows.length) rows.push(`<div class="row"><div class="label">본문</div><div class="val" style="color:var(--muted-color);">(등록된 상세 본문 없음 — [정보 수정]에서 추가할 수 있습니다)</div></div>`);
+
+      return `
+        <div class="card ${stCls} ${openCls}" id="${it.id}">
+          <div class="card-header">
+            <div class="card-header-top">
+              <div class="card-title-wrap">
+                <span class="toc-badge">${escapeHtml(badge)}</span>
+                <span class="editable" data-id="${it.id}" data-field="title" ${editAttr}>${it.title}</span>
+              </div>
+              <button class="status-btn" data-status="${st}" onclick="cycleStatus('${it.id}', event)">${statusLabel(st)}</button>
+            </div>
+            ${issuePrev}
+            <div class="card-step-bar">
+              <button class="step-btn body-toggle-btn ${openCls ? 'open' : ''}" onclick="toggleCard('${it.id}', event)">📖 원문 본문 펼치기/접기</button>
+              <button class="step-btn" onclick="openEditModal('${it.id}', event)">📝 정보 수정</button>
+              <button class="step-btn btn-del" onclick="deleteItem('${it.id}', event)">🗑️ 삭제</button>
+              <button class="step-btn" onclick="goToToc('${it.id}', event)">⬆️ 목차로</button>
+            </div>
+          </div>
+          <div class="memo-panel">
+            <div class="memo-header"><span>📝 내 압축 답안 (키워드·핵심 문장)</span><span style="font-weight:400;color:var(--muted-color);">자동 저장됨</span></div>
+            <div class="memo-box" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
+            <div class="back-toc-row"><button class="step-btn" onclick="goToToc('${it.id}', event)">⬆️ 보고 있던 목차로</button></div>
+          </div>
+          <div class="card-body">
+            ${rows.join('')}
+            <div class="back-toc-row"><button class="step-btn" onclick="goToToc('${it.id}', event)">⬆️ 보고 있던 목차로</button></div>
+          </div>
+        </div>`;
+    }).join('');
+
+    bindEditableInputs();
+  }
+
+  function bindEditableInputs() {
+    document.querySelectorAll('[data-id][data-field]').forEach(el => {
+      el.addEventListener('input', () => {
+        const id = el.getAttribute('data-id');
+        const field = el.getAttribute('data-field');
+        const it = items.find(x => x.id === id);
+        if (!it) return;
+        let val = el.innerHTML;
+        if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+        it[field] = val;
+        saveItems();
+        if (field === 'memo') {
+          document.querySelectorAll(`[data-id="${id}"][data-field="memo"]`).forEach(other => {
+            if (other !== el) other.innerHTML = el.innerHTML;
+          });
+        }
+      });
+    });
+  }
+
+  function toggleEditMode() {
+    editMode = !editMode;
+    document.getElementById('editModeBtn').classList.toggle('active', editMode);
+    if (editMode && hlMode) toggleHighlightMode();
+    document.querySelectorAll('.editable').forEach(el => el.setAttribute('contenteditable', editMode ? 'true' : 'false'));
+  }
+
+  // ===== 항목 추가 / 정보 수정 / 삭제 =====
+  function selectModalGroup(grp) {
+    modalGroup = grp;
+    document.querySelectorAll('#modalGroupChips [data-g]').forEach(b => b.classList.toggle('active', b.getAttribute('data-g') === grp));
+    const chips = document.getElementById('modalSubChips');
+    const subs = DEFAULT_SUBS[grp] || [];
+    chips.innerHTML = `<button type="button" class="btn" onclick="document.getElementById('itemSubInput').value=''">미지정</button>` +
+      subs.map(s => `<button type="button" class="btn" onclick="document.getElementById('itemSubInput').value='${s}'">${s}</button>`).join('');
+  }
+
+  function openAddModal() {
+    editingItemId = null;
+    document.getElementById('itemModalTitle').textContent = '➕ 복습 항목 추가';
+    selectModalGroup(currentGroup === 'ALL' ? '형사' : currentGroup);
+    document.getElementById('itemSubInput').value = (currentSub !== 'ALL' && currentSub !== '__NONE__') ? currentSub : '';
+    document.getElementById('itemTitleInput').value = '';
+    document.getElementById('itemIssueInput').value = '';
+    document.getElementById('itemMemoInput').value = '';
+    document.getElementById('itemSourceInput').value = '';
+    document.getElementById('itemBodyInput').value = '';
+    document.getElementById('itemModalMsg').textContent = '';
+    document.getElementById('itemModal').classList.add('show');
+  }
+
+  function openEditModal(id, ev) {
+    if (ev) ev.stopPropagation();
+    const it = items.find(x => x.id === id);
+    if (!it) return;
+    editingItemId = id;
+    document.getElementById('itemModalTitle').textContent = '📝 복습 항목 정보 수정';
+    selectModalGroup(it.group || '형사');
+    document.getElementById('itemSubInput').value = it.sub || '';
+    const strip = (h) => { const d = document.createElement('div'); d.innerHTML = h || ''; return d.innerText || d.textContent || ''; };
+    document.getElementById('itemTitleInput').value = strip(it.title);
+    document.getElementById('itemIssueInput').value = strip(it.issue);
+    document.getElementById('itemMemoInput').value = strip(it.memo);
+    document.getElementById('itemSourceInput').value = strip(it.source);
+    document.getElementById('itemBodyInput').value = strip(it.body);
+    document.getElementById('itemModalMsg').textContent = '';
+    document.getElementById('itemModal').classList.add('show');
+  }
+
+  function closeItemModal() { document.getElementById('itemModal').classList.remove('show'); }
+
+  function saveModalItem() {
+    const title = document.getElementById('itemTitleInput').value.trim();
+    if (!title) {
+      document.getElementById('itemModalMsg').textContent = '⚠️ 제목을 입력하세요.';
+      return;
+    }
+    const data = {
+      group: modalGroup,
+      sub: document.getElementById('itemSubInput').value.trim(),
+      title: escapeHtml(title),
+      issue: escapeHtml(document.getElementById('itemIssueInput').value.trim()),
+      memo: escapeHtml(document.getElementById('itemMemoInput').value.trim()).replace(/\n/g, '<br>'),
+      source: escapeHtml(document.getElementById('itemSourceInput').value.trim()),
+      body: escapeHtml(document.getElementById('itemBodyInput').value.trim()).replace(/\n/g, '<br>')
+    };
+    if (editingItemId) {
+      const it = items.find(x => x.id === editingItemId);
+      if (it) Object.assign(it, data);
+      showToast('✅ 항목이 수정되었습니다.');
+    } else {
+      items.unshift({ id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 0, ...data });
+      showToast('✅ 새 항목이 추가되었습니다.');
+    }
+    saveItems();
+    closeItemModal();
+    renderSubBar();
+    renderAll();
+  }
+
+  function deleteItem(id, ev) {
+    if (ev) ev.stopPropagation();
+    if (!confirm('이 복습 항목을 삭제할까요?')) return;
+    items = items.filter(x => x.id !== id);
+    openCardIds.delete(id);
+    saveItems();
+    renderSubBar();
+    renderAll();
+    showToast('🗑️ 항목이 삭제되었습니다.');
+  }
+
+  // ===== 형광펜 (PC 드래그 + 모바일 즉시 터치 펜 + 1-Tap 지우기 + 취소) =====
+  function toggleHighlightMode() {
+    hlMode = !hlMode;
+    const btn = document.getElementById('hlModeBtn');
+    btn.classList.toggle('active', hlMode);
+    btn.blur();
+    if (isTouchDevice) document.body.classList.toggle('hl-touch-active', hlMode);
+    if (hlMode && editMode) toggleEditMode();
+    if (hlMode && isTouchDevice) showToast('🖍️ 펜 모드 ON: 꾹 누르지 말고 손가락으로 쓱 그으세요!');
+  }
+
+  function unwrapMark(mark) {
+    const p = mark.parentNode;
+    if (!p) return;
+    while (mark.firstChild) p.insertBefore(mark.firstChild, mark);
+    p.removeChild(mark);
+  }
+
+  function applyHighlightRange(range, host) {
+    if (!range || range.collapsed || !host) return;
+    const id = host.getAttribute('data-id');
+    const field = host.getAttribute('data-field');
+    const it = items.find(x => x.id === id);
+    if (!it || !field) return;
+    const prevHtml = host.innerHTML;
+
+    const marksToRemove = [];
+    const sEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const eEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+    const sm = sEl ? sEl.closest('mark.hl') : null;
+    const em = eEl ? eEl.closest('mark.hl') : null;
+    if (sm && host.contains(sm)) marksToRemove.push(sm);
+    if (em && host.contains(em) && !marksToRemove.includes(em)) marksToRemove.push(em);
+    host.querySelectorAll('mark.hl').forEach(m => {
+      try { if (range.intersectsNode(m) && !marksToRemove.includes(m)) marksToRemove.push(m); } catch (e) {}
+    });
+
+    if (marksToRemove.length > 0) {
+      marksToRemove.forEach(unwrapMark);
+      host.normalize();
+    } else {
+      const textNodes = [];
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null, false);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!node.nodeValue || !node.nodeValue.trim()) continue;
+        try { if (range.intersectsNode(node)) textNodes.push(node); } catch (e) {}
+      }
+      textNodes.forEach(tn => {
+        const startOff = (tn === range.startContainer) ? range.startOffset : 0;
+        const endOff = (tn === range.endContainer) ? range.endOffset : tn.nodeValue.length;
+        if (endOff <= startOff) return;
+        const target = (startOff > 0) ? tn.splitText(startOff) : tn;
+        if (endOff - startOff < target.nodeValue.length) target.splitText(endOff - startOff);
+        const mark = document.createElement('mark');
+        mark.className = 'hl';
+        target.parentNode.insertBefore(mark, target);
+        mark.appendChild(target);
+      });
+    }
+
+    hlUndoStack.push({ id, field, prevHtml });
+    if (hlUndoStack.length > 30) hlUndoStack.shift();
+    let val = host.innerHTML;
+    if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+    it[field] = val;
+    saveItems();
+    if (field === 'memo') {
+      document.querySelectorAll(`[data-id="${id}"][data-field="memo"]`).forEach(o => { if (o !== host) o.innerHTML = val; });
+    }
+  }
+
+  function undoLastHighlight() {
+    if (!hlUndoStack.length) { showToast('되돌릴 형광펜 작업이 없습니다.'); return; }
+    const last = hlUndoStack.pop();
+    const it = items.find(x => x.id === last.id);
+    if (!it) return;
+    let val = last.prevHtml;
+    if (last.field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+    it[last.field] = val;
+    saveItems();
+    renderAll();
+    showToast('↩️ 형광펜 작업을 되돌렸습니다.');
+  }
+
+  document.addEventListener('mouseup', () => {
+    if (!hlMode || isTouchDevice) return;
+    setTimeout(() => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !sel.toString().trim()) return;
+      const r = sel.getRangeAt(0);
+      const c = r.commonAncestorContainer;
+      const host = (c.nodeType === 1 ? c : c.parentElement).closest('.editable, .memo-box, .toc-memo');
+      if (!host) return;
+      applyHighlightRange(r, host);
+      sel.removeAllRanges();
+    }, 15);
+  });
+
+  function getCaretRangeAt(x, y) {
+    if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+    if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(x, y);
+      if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode, pos.offset); r.collapse(true); return r; }
+    }
+    return null;
+  }
+
+  let touchPen = null;
+  document.addEventListener('touchstart', (ev) => {
+    if (!hlMode || ev.touches.length !== 1) { touchPen = null; return; }
+    const t = ev.touches[0];
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    const host = el ? el.closest('.editable, .memo-box, .toc-memo') : null;
+    if (!host) { touchPen = null; return; }
+    const startRange = getCaretRangeAt(t.clientX, t.clientY);
+    touchPen = { host, startX: t.clientX, startY: t.clientY, startRange, moved: false, targetMark: el.closest('mark.hl') };
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (ev) => {
+    if (!hlMode || !touchPen || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    if (Math.abs(t.clientX - touchPen.startX) > 5 || Math.abs(t.clientY - touchPen.startY) > 5) touchPen.moved = true;
+    if (!touchPen.moved) return;
+    ev.preventDefault();
+    const cur = getCaretRangeAt(t.clientX, t.clientY);
+    if (!cur || !touchPen.startRange || !touchPen.host.contains(cur.startContainer)) return;
+    try {
+      const r = document.createRange();
+      if (touchPen.startRange.compareBoundaryPoints(Range.START_TO_START, cur) <= 0) {
+        r.setStart(touchPen.startRange.startContainer, touchPen.startRange.startOffset);
+        r.setEnd(cur.startContainer, cur.startOffset);
+      } else {
+        r.setStart(cur.startContainer, cur.startOffset);
+        r.setEnd(touchPen.startRange.startContainer, touchPen.startRange.startOffset);
+      }
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(r);
+      touchPen.liveRange = r;
+    } catch (e) {}
+  }, { passive: false });
+
+  document.addEventListener('touchend', () => {
+    if (!hlMode || !touchPen) return;
+    const st = touchPen; touchPen = null;
+    if (st.moved && st.liveRange && !st.liveRange.collapsed) {
+      applyHighlightRange(st.liveRange, st.host);
+      window.getSelection().removeAllRanges();
+    } else if (!st.moved && st.targetMark && st.host.contains(st.targetMark)) {
+      const id = st.host.getAttribute('data-id');
+      const field = st.host.getAttribute('data-field');
+      const it = items.find(x => x.id === id);
+      if (it && field) {
+        const prevHtml = st.host.innerHTML;
+        unwrapMark(st.targetMark);
+        st.host.normalize();
+        hlUndoStack.push({ id, field, prevHtml });
+        let val = st.host.innerHTML;
+        if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+        it[field] = val;
+        saveItems();
+      }
+    }
+  });
+
+  // 붙여넣기: 서식 제거하되 형광펜(<mark>)만 유지
+  function sanitizePaste(htmlStr) {
+    const tmp = document.createElement('div'); tmp.innerHTML = htmlStr;
+    const walk = (n) => {
+      let out = '';
+      n.childNodes.forEach(ch => {
+        if (ch.nodeType === 3) out += ch.nodeValue.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        else if (ch.nodeType === 1) {
+          const tag = ch.tagName.toUpperCase();
+          if (tag === 'BR') out += '\n';
+          else if (tag === 'MARK') out += '<mark class="hl">' + walk(ch) + '</mark>';
+          else {
+            const inner = walk(ch);
+            out += ((tag === 'P' || tag === 'DIV' || tag === 'LI') && out && !out.endsWith('\n')) ? ('\n' + inner) : inner;
+          }
+        }
+      });
+      return out;
+    };
+    return walk(tmp).replace(/^\n+|\n+$/g, '').replace(/\n/g, '<br>');
+  }
+  document.addEventListener('paste', (ev) => {
+    const t = ev.target.closest('.memo-box, .toc-memo, .editable');
+    if (!t || !ev.clipboardData) return;
+    ev.preventDefault();
+    const hd = ev.clipboardData.getData('text/html') || '';
+    if (hd && /<mark\b/i.test(hd)) document.execCommand('insertHTML', false, sanitizePaste(hd));
+    else document.execCommand('insertText', false, ev.clipboardData.getData('text/plain') || '');
+  });
+
+  // ===== 백업/복원 =====
+  function openBackupModal() {
+    document.getElementById('backupTextarea').value = '';
+    document.getElementById('backupMsg').textContent = '';
+    document.getElementById('backupModal').classList.add('show');
+  }
+  function closeBackupModal() { document.getElementById('backupModal').classList.remove('show'); }
+  function copyReviewBackup() {
+    const payload = JSON.stringify({ version: 1, updatedAt: Date.now(), items });
+    const ta = document.getElementById('backupTextarea');
+    ta.value = payload; ta.focus(); ta.select(); ta.setSelectionRange(0, payload.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.getElementById('backupMsg').textContent = ok ? '✅ 복사되었습니다!' : '⚠️ 길게 눌러 직접 [복사]하세요.';
+  }
+  function applyReviewBackup() {
+    const raw = document.getElementById('backupTextarea').value.trim();
+    const msg = document.getElementById('backupMsg');
+    if (!raw) { msg.textContent = '⚠️ 붙여넣은 내용이 없습니다.'; return; }
+    try {
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data.items)) throw new Error('형식 오류');
+      items = data.items;
+      saveItems();
+      renderSubBar();
+      renderAll();
+      closeBackupModal();
+      showToast('✅ 복습하기 기록을 적용했습니다.');
+    } catch (e) { msg.textContent = '⚠️ 올바른 복습하기 백업 텍스트가 아닙니다.'; }
+  }
+
+  // ===== GitHub Gist 자동 동기화 (별도 파일 review_items_sync_v1.json 사용) =====
+  function getSyncConfig() {
+    return {
+      token: (localStorage.getItem(SYNC_TOKEN_KEY) || '').trim(),
+      gistId: (localStorage.getItem(SYNC_GIST_KEY) || '').trim()
+    };
+  }
+  function refreshSyncBtn() {
+    const { token, gistId } = getSyncConfig();
+    document.getElementById('syncBtn').textContent = (token && gistId) ? '☁️ 동기화됨' : '☁️ 동기화';
+  }
+  function openSyncModal() {
+    const { token, gistId } = getSyncConfig();
+    document.getElementById('syncTokenInput').value = token;
+    document.getElementById('syncGistInput').value = gistId;
+    document.getElementById('syncModalMsg').textContent = (token && gistId) ? '✅ 연결되어 있습니다. (별도 파일 분리 저장)' : '';
+    document.getElementById('syncModal').classList.add('show');
+  }
+  function closeSyncModal() { document.getElementById('syncModal').classList.remove('show'); }
+  async function saveSyncConfig() {
+    const token = document.getElementById('syncTokenInput').value.trim();
+    let gistId = document.getElementById('syncGistInput').value.trim();
+    const msg = document.getElementById('syncModalMsg');
+    if (!token) { msg.textContent = '⚠️ Token을 입력하세요.'; return; }
+    localStorage.setItem(SYNC_TOKEN_KEY, token);
+    if (!gistId) {
+      try {
+        const res = await fetch('https://api.github.com/gists', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            description: '표준판례 및 복습하기 자동 동기화 (Secret)',
+            public: false,
+            files: { [REVIEW_SYNC_FILENAME]: { content: JSON.stringify({ version: 1, updatedAt: Date.now(), items }) } }
+          })
+        });
+        if (!res.ok) throw new Error('생성 실패 ' + res.status);
+        const d = await res.json();
+        gistId = d.id;
+        localStorage.setItem(SYNC_GIST_KEY, gistId);
+        document.getElementById('syncGistInput').value = gistId;
+        msg.textContent = '✅ 새 Gist 생성 완료!';
+        refreshSyncBtn();
+      } catch (e) { msg.textContent = '⚠️ 오류: ' + e.message; }
+    } else {
+      localStorage.setItem(SYNC_GIST_KEY, gistId);
+      await cloudPull(true);
+    }
+  }
+  function scheduleCloudPush() {
+    const { token, gistId } = getSyncConfig();
+    if (!token || !gistId) return;
+    document.getElementById('syncBtn').textContent = '⏳ 저장중...';
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => cloudPush(false), 1500);
+  }
+  async function cloudPush(manual) {
+    const { token, gistId } = getSyncConfig();
+    if (!token || !gistId) return;
+    const msg = document.getElementById('syncModalMsg');
+    try {
+      const updatedAt = Number(localStorage.getItem(REVIEW_UPDATED_KEY) || Date.now());
+      const content = JSON.stringify({ version: 1, updatedAt, items });
+      const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {
+        method: 'PATCH',
+        headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files: { [REVIEW_SYNC_FILENAME]: { content } } })
+      });
+      if (!res.ok) throw new Error('업로드 실패 ' + res.status);
+      refreshSyncBtn();
+      if (manual && msg) { msg.textContent = '✅ 복습하기 기록을 올렸습니다.'; showToast('☁️ 저장 완료!'); }
+    } catch (e) {
+      document.getElementById('syncBtn').textContent = '⚠️ 오류';
+      if (manual && msg) msg.textContent = '⚠️ ' + e.message;
+    }
+  }
+  async function cloudPull(manual) {
+    const { token, gistId } = getSyncConfig();
+    if (!token || !gistId) return;
+    const msg = document.getElementById('syncModalMsg');
+    try {
+      const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId) + '?t=' + Date.now(), {
+        headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json' }
+      });
+      if (!res.ok) throw new Error('불러오기 실패 ' + res.status);
+      const d = await res.json();
+      const f = d.files && d.files[REVIEW_SYNC_FILENAME];
+      if (!f || !f.content) {
+        refreshSyncBtn();
+        if (manual && msg) msg.textContent = '클라우드에 저장된 복습하기 기록이 아직 없습니다.';
+        return;
+      }
+      const rem = JSON.parse(f.content);
+      const localTs = Number(localStorage.getItem(REVIEW_UPDATED_KEY) || 0);
+      const remoteTs = Number(rem.updatedAt || 0);
+      if (manual || remoteTs >= localTs) {
+        if (Array.isArray(rem.items)) {
+          items = rem.items;
+          localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(items));
+          localStorage.setItem(REVIEW_UPDATED_KEY, String(remoteTs || Date.now()));
+          renderSubBar();
+          renderAll();
+          if (manual && msg) msg.textContent = '✅ 최신 복습하기 기록을 불러왔습니다.';
+          showToast('☁️ 복습하기 동기화 완료!');
+        }
+      } else if (localTs > remoteTs) {
+        await cloudPush(false);
+      }
+      refreshSyncBtn();
+    } catch (e) {
+      document.getElementById('syncBtn').textContent = '⚠️ 오류';
+      if (manual && msg) msg.textContent = '⚠️ ' + e.message;
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    syncTopBarPadding();
+    refreshSyncBtn();
+    const params = new URLSearchParams(location.search);
+    const g = params.get('group');
+    if (g && ['형사', '민사', '공법'].includes(g)) setGroup(g);
+    else { renderSubBar(); renderAll(); }
+    const { token, gistId } = getSyncConfig();
+    if (token && gistId) cloudPull(false);
+  });
+</script>
+</body>
+</html>
