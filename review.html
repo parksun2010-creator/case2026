@@ -471,7 +471,7 @@
     </div>
   </header>
 
-  <div class="floating-bar collapsed" id="floatingBar">
+  <div class="floating-bar" id="floatingBar">
     <button class="btn" tabindex="-1" onclick="document.getElementById('floatingBar').classList.toggle('collapsed')" title="도구 접기/펴기">⚙️</button>
     <button class="btn fl-item" tabindex="-1" onclick="goToToc(lastOpenedId, event)">⬆️ 목차</button>
     <button class="btn btn-hl fl-item" tabindex="-1" id="hlModeBtn" onclick="toggleHighlightMode()">🖍️ 형광펜</button>
@@ -491,6 +491,7 @@
     <button class="btn" data-grp="형사" onclick="setGroup('형사')">⚖️ 형사</button>
     <button class="btn" data-grp="민사" onclick="setGroup('민사')">⚖️ 민사</button>
     <button class="btn" data-grp="공법" onclick="setGroup('공법')">⚖️ 공법</button>
+    <button class="btn" data-grp="지재법" onclick="setGroup('지재법')">⚖️ 지재법</button>
     <button class="btn btn-accent" style="margin-left:auto;" onclick="openAddModal()">➕ 새 내용 추가</button>
   </div>
 
@@ -531,6 +532,7 @@
         <button type="button" class="btn active" data-g="형사" onclick="selectModalGroup('형사')">형사</button>
         <button type="button" class="btn" data-g="민사" onclick="selectModalGroup('민사')">민사</button>
         <button type="button" class="btn" data-g="공법" onclick="selectModalGroup('공법')">공법</button>
+        <button type="button" class="btn" data-g="지재법" onclick="selectModalGroup('지재법')">지재법</button>
       </div>
       <label class="form-label">세부 과목 / 영역 (선택 — 비워두셔도 됩니다)</label>
       <div class="chip-group" id="modalSubChips" style="margin-bottom:6px;"></div>
@@ -542,8 +544,8 @@
       <label class="form-label">핵심 쟁점 (선택 — 목차 제목 아래 표시)</label>
       <input type="text" id="itemIssueInput" class="form-input" placeholder="예: 독수독과 이론의 예외 인정 요건">
 
-      <label class="form-label">내 압축 답안 / 결론 (선택 — 목차·본문에서 바로 보임)</label>
-      <textarea id="itemMemoInput" class="form-textarea" style="min-height:60px;" placeholder="예: (적극) 중대한 위법이 아니면 예외적 허용..."></textarea>
+      <label class="form-label">내 압축 답안 / 결론 (선택 — 비워두면 본문 내용이 자동 복사됨)</label>
+      <textarea id="itemMemoInput" class="form-textarea" style="min-height:60px;" placeholder="비워두고 본문만 입력하면 저장 시 본문이 목차 답안에도 자동 복사됩니다..."></textarea>
 
       <label class="form-label">출처 / 판례번호 (선택)</label>
       <input type="text" id="itemSourceInput" class="form-input" placeholder="예: 대법원 2007. 11. 15. 선고 2007도3061 전합 / 암기장 p.123">
@@ -603,11 +605,59 @@
   const SYNC_TOKEN_KEY = 'std_case_gh_token';
   const SYNC_GIST_KEY = 'std_case_gh_gist';
   const REVIEW_SYNC_FILENAME = 'review_items_sync_v1.json';
+  const GROUP_SYNC_FILES = {
+    '형사': 'review_crim_v1.json',
+    '민사': 'review_civil_v1.json',
+    '공법': 'review_pub_v1.json',
+    '지재법': 'review_ip_v1.json'
+  };
+
+  // ===== IndexedDB 대용량 저장소 (localStorage 5MB 한도 완벽 방지) =====
+  const IDB_NAME = 'std_review_db_v1';
+  const IDB_STORE = 'kv';
+  let idbPromise = null;
+  function openIDB() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error('No IDB')); return; }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return idbPromise;
+  }
+  async function idbGet(key) {
+    try {
+      const db = await openIDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(undefined);
+      });
+    } catch (e) { return undefined; }
+  }
+  async function idbSet(key, val) {
+    try {
+      const db = await openIDB();
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(val, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (e) {}
+  }
 
   const DEFAULT_SUBS = {
     '형사': ['형법', '형사소송법'],
     '민사': ['민법', '민사소송법', '상법'],
-    '공법': ['헌법', '행정법']
+    '공법': ['헌법', '행정법'],
+    '지재법': ['특허법', '저작권법']
   };
   const STATUS_CYCLE = [0, 1, 4, 2, 3];
 
@@ -633,11 +683,27 @@
     if (!Array.isArray(items)) items = [];
   } catch (e) { items = []; }
 
-  function saveItems(push = true) {
+  const dirtyGroups = new Set();
+
+  function saveItems(push = true, changedGroup = null) {
+    const now = Date.now();
+    // 1순위: IndexedDB 대용량 저장 (수백 MB 가능, 한도 초과 없음)
+    idbSet(REVIEW_STORAGE_KEY, items);
+    idbSet(REVIEW_UPDATED_KEY, now);
+    // 2순위: localStorage 호환 캐시 (허브 통계용, 5MB 초과 시에도 오류 없이 무시)
     try {
       localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(items));
-      localStorage.setItem(REVIEW_UPDATED_KEY, String(Date.now()));
-    } catch (e) {}
+      localStorage.setItem(REVIEW_UPDATED_KEY, String(now));
+    } catch (e) {
+      try {
+        // 용량 초과 시 허브 통계용 경량 버전만 저장
+        const slim = items.map(x => ({ id: x.id, group: x.group, sub: x.sub, status: x.status }));
+        localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(slim));
+        localStorage.setItem(REVIEW_UPDATED_KEY, String(now));
+      } catch (e2) {}
+    }
+    if (changedGroup && GROUP_SYNC_FILES[changedGroup]) dirtyGroups.add(changedGroup);
+    else Object.keys(GROUP_SYNC_FILES).forEach(g => dirtyGroups.add(g));
     if (push) scheduleCloudPush();
   }
 
@@ -1012,24 +1078,33 @@
       document.getElementById('itemModalMsg').textContent = '⚠️ 제목을 입력하세요.';
       return;
     }
+    const rawBody = document.getElementById('itemBodyInput').value.trim();
+    let rawMemo = document.getElementById('itemMemoInput').value.trim();
+    // 내 답안이 비어 있으면 본문 내용을 목차 답안에도 자동 복사
+    if (!rawMemo && rawBody) {
+      rawMemo = rawBody;
+    }
     const data = {
       group: modalGroup,
       sub: document.getElementById('itemSubInput').value.trim(),
       title: escapeHtml(title),
       issue: escapeHtml(document.getElementById('itemIssueInput').value.trim()),
-      memo: escapeHtml(document.getElementById('itemMemoInput').value.trim()).replace(/\n/g, '<br>'),
+      memo: escapeHtml(rawMemo).replace(/\n/g, '<br>'),
       source: escapeHtml(document.getElementById('itemSourceInput').value.trim()),
-      body: escapeHtml(document.getElementById('itemBodyInput').value.trim()).replace(/\n/g, '<br>')
+      body: escapeHtml(rawBody).replace(/\n/g, '<br>')
     };
     if (editingItemId) {
       const it = items.find(x => x.id === editingItemId);
+      const oldGroup = it ? it.group : null;
       if (it) Object.assign(it, data);
+      if (oldGroup && oldGroup !== data.group) dirtyGroups.add(oldGroup);
+      saveItems(true, data.group);
       showToast('✅ 항목이 수정되었습니다.');
     } else {
       items.unshift({ id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 0, ...data });
+      saveItems(true, data.group);
       showToast('✅ 새 항목이 추가되었습니다.');
     }
-    saveItems();
     closeItemModal();
     renderSubBar();
     renderAll();
@@ -1333,15 +1408,24 @@
     const msg = document.getElementById('syncModalMsg');
     try {
       const updatedAt = Number(localStorage.getItem(REVIEW_UPDATED_KEY) || Date.now());
-      const content = JSON.stringify({ version: 1, updatedAt, items });
+      const targets = manual || dirtyGroups.size === 0 ? Object.keys(GROUP_SYNC_FILES) : Array.from(dirtyGroups);
+      const files = {};
+      targets.forEach(g => {
+        const fname = GROUP_SYNC_FILES[g];
+        if (!fname) return;
+        const gItems = items.filter(x => x.group === g);
+        files[fname] = { content: JSON.stringify({ version: 2, group: g, updatedAt, items: gItems }) };
+      });
+      if (!Object.keys(files).length) { refreshSyncBtn(); return; }
       const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {
         method: 'PATCH',
         headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: { [REVIEW_SYNC_FILENAME]: { content } } })
+        body: JSON.stringify({ files })
       });
       if (!res.ok) throw new Error('업로드 실패 ' + res.status);
+      targets.forEach(g => dirtyGroups.delete(g));
       refreshSyncBtn();
-      if (manual && msg) { msg.textContent = '✅ 복습하기 기록을 올렸습니다.'; showToast('☁️ 저장 완료!'); }
+      if (manual && msg) { msg.textContent = '✅ 대영역별 분리 파일로 올렸습니다.'; showToast('☁️ 저장 완료!'); }
     } catch (e) {
       document.getElementById('syncBtn').textContent = '⚠️ 오류';
       if (manual && msg) msg.textContent = '⚠️ ' + e.message;
@@ -1357,26 +1441,50 @@
       });
       if (!res.ok) throw new Error('불러오기 실패 ' + res.status);
       const d = await res.json();
-      const f = d.files && d.files[REVIEW_SYNC_FILENAME];
-      if (!f || !f.content) {
+      const files = d.files || {};
+      let hasNewSplit = false;
+      let merged = [];
+      let maxRemoteTs = 0;
+
+      Object.keys(GROUP_SYNC_FILES).forEach(g => {
+        const f = files[GROUP_SYNC_FILES[g]];
+        if (f && f.content) {
+          hasNewSplit = true;
+          try {
+            const rem = JSON.parse(f.content);
+            if (Array.isArray(rem.items)) merged.push(...rem.items);
+            maxRemoteTs = Math.max(maxRemoteTs, Number(rem.updatedAt || 0));
+          } catch (e) {}
+        }
+      });
+
+      // 구버전 단일 파일(review_items_sync_v1.json) 호환 마이그레이션
+      if (!hasNewSplit) {
+        const oldF = files[REVIEW_SYNC_FILENAME];
+        if (oldF && oldF.content) {
+          const rem = JSON.parse(oldF.content);
+          if (Array.isArray(rem.items)) merged = rem.items;
+          maxRemoteTs = Number(rem.updatedAt || 0);
+        }
+      }
+
+      if (!merged.length && !hasNewSplit && !files[REVIEW_SYNC_FILENAME]) {
         refreshSyncBtn();
         if (manual && msg) msg.textContent = '클라우드에 저장된 복습하기 기록이 아직 없습니다.';
         return;
       }
-      const rem = JSON.parse(f.content);
+
       const localTs = Number(localStorage.getItem(REVIEW_UPDATED_KEY) || 0);
-      const remoteTs = Number(rem.updatedAt || 0);
-      if (manual || remoteTs >= localTs) {
-        if (Array.isArray(rem.items)) {
-          items = rem.items;
-          localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(items));
-          localStorage.setItem(REVIEW_UPDATED_KEY, String(remoteTs || Date.now()));
-          renderSubBar();
-          renderAll();
-          if (manual && msg) msg.textContent = '✅ 최신 복습하기 기록을 불러왔습니다.';
-          showToast('☁️ 복습하기 동기화 완료!');
-        }
-      } else if (localTs > remoteTs) {
+      if (manual || maxRemoteTs >= localTs) {
+        items = merged;
+        saveItems(false);
+        await idbSet(REVIEW_UPDATED_KEY, maxRemoteTs || Date.now());
+        try { localStorage.setItem(REVIEW_UPDATED_KEY, String(maxRemoteTs || Date.now())); } catch (e) {}
+        renderSubBar();
+        renderAll();
+        if (manual && msg) msg.textContent = '✅ 최신 복습하기 기록을 불러왔습니다.';
+        showToast('☁️ 복습하기 동기화 완료!');
+      } else if (localTs > maxRemoteTs) {
         await cloudPush(false);
       }
       refreshSyncBtn();
@@ -1386,12 +1494,19 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
+  window.addEventListener('DOMContentLoaded', async () => {
     syncTopBarPadding();
     refreshSyncBtn();
+    // IndexedDB에서 먼저 불러오기 (없으면 localStorage 데이터 유지 & IDB로 자동 이전)
+    const idbItems = await idbGet(REVIEW_STORAGE_KEY);
+    if (Array.isArray(idbItems) && idbItems.length >= items.length) {
+      items = idbItems;
+    } else if (items.length > 0) {
+      idbSet(REVIEW_STORAGE_KEY, items);
+    }
     const params = new URLSearchParams(location.search);
     const g = params.get('group');
-    if (g && ['형사', '민사', '공법'].includes(g)) setGroup(g);
+    if (g && ['형사', '민사', '공법', '지재법'].includes(g)) setGroup(g);
     else { renderSubBar(); renderAll(); }
     const { token, gistId } = getSyncConfig();
     if (token && gistId) cloudPull(false);

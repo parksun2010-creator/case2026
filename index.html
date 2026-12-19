@@ -57,6 +57,10 @@
       <div class="hub-title">⚖️ 공법 복습하기</div>
       <div class="hub-meta"><span class="rev-stat" data-grp="공법">총 0건</span></div>
     </a>
+    <a href="review.html?group=지재법" class="hub-card hub-review">
+      <div class="hub-title">⚖️ 지재법 복습하기</div>
+      <div class="hub-meta"><span class="rev-stat" data-grp="지재법">총 0건</span></div>
+    </a>
   </div>
 
   <h2>⚖️ 3대 법역 통합 보기</h2>
@@ -175,14 +179,39 @@
             localStorage.setItem('std_case_updated_at', String(remoteTs || Date.now()));
           }
         }
-        const rf = d.files && d.files['review_items_sync_v1.json'];
-        if (rf && rf.content) {
-          const rrem = JSON.parse(rf.content);
+        const revFiles = ['review_crim_v1.json', 'review_civil_v1.json', 'review_pub_v1.json', 'review_ip_v1.json'];
+        let hasSplit = false, rMerged = [], rRemoteTs = 0;
+        revFiles.forEach(fn => {
+          const sf = d.files && d.files[fn];
+          if (sf && sf.content) {
+            hasSplit = true;
+            try {
+              const sr = JSON.parse(sf.content);
+              if (Array.isArray(sr.items)) rMerged.push(...sr.items);
+              rRemoteTs = Math.max(rRemoteTs, Number(sr.updatedAt || 0));
+            } catch (e) {}
+          }
+        });
+        if (!hasSplit) {
+          const rf = d.files && d.files['review_items_sync_v1.json'];
+          if (rf && rf.content) {
+            const rrem = JSON.parse(rf.content);
+            if (Array.isArray(rrem.items)) rMerged = rrem.items;
+            rRemoteTs = Number(rrem.updatedAt || 0);
+          }
+        }
+        if (hasSplit || rMerged.length > 0) {
           const rLocalTs = Number(localStorage.getItem('std_review_updated_at') || 0);
-          const rRemoteTs = Number(rrem.updatedAt || 0);
-          if (rRemoteTs >= rLocalTs && Array.isArray(rrem.items)) {
-            localStorage.setItem('std_review_items_v1', JSON.stringify(rrem.items));
-            localStorage.setItem('std_review_updated_at', String(rRemoteTs || Date.now()));
+          if (rRemoteTs >= rLocalTs) {
+            try {
+              localStorage.setItem('std_review_items_v1', JSON.stringify(rMerged));
+              localStorage.setItem('std_review_updated_at', String(rRemoteTs || Date.now()));
+            } catch (e) {
+              try {
+                const slim = rMerged.map(x => ({ id: x.id, group: x.group, sub: x.sub, status: x.status }));
+                localStorage.setItem('std_review_items_v1', JSON.stringify(slim));
+              } catch (e2) {}
+            }
           }
         }
       }
