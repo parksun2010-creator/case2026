@@ -91,6 +91,11 @@
   .btn-mix.active { background: #7c3aed; color: #fff; border-color: #7c3aed; }
   .btn-mission { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
   .btn-mission.active { background: #f59e0b; border-color: #d97706; color: #fff; }
+  .weak-badge {
+    display: inline-block; font-size: 0.72em; font-weight: 700;
+    padding: 1px 5px; border-radius: 4px; margin-left: 4px;
+    background: rgba(220, 38, 38, 0.12); color: #dc2626;
+  }
   .btn-hl.active { background: #eab308; color: #1e293b; border-color: #ca8a04; }
   .btn-edit.active { background: #059669; color: #fff; border-color: #059669; }
   .btn-ok { background: #059669; color: #fff; border-color: #059669; }
@@ -301,6 +306,7 @@
     <button class="btn btn-mix" id="filterNeedBtn" onclick="setStatusFilter('23')">🔥 헷갈림+미암기 (<span id="needCount">0</span>)</button>
     <button class="btn btn-mission" id="missionBtn" onclick="toggleMissionMode()">🎯 복습 시작</button>
     <button class="btn" onclick="shuffleCases()">🔀 섞기</button>
+    <button class="btn" id="weakSortBtn" onclick="toggleWeakSort()">🔥 취약순</button>
     <button class="btn" onclick="resetOrder()">↺ 원순서</button>
     <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
     <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 숨기기</button>
@@ -375,6 +381,7 @@
 
   const STORAGE_KEY_STATUS = 'std_case_status_v3';
   const STORAGE_KEY_EDITS = 'std_case_edits_v1';
+  const STORAGE_KEY_WEAK = 'std_case_weak_v1';
   const UPDATED_AT_KEY = 'std_case_updated_at';
   const SYNC_TOKEN_KEY = 'std_case_gh_token';
   const SYNC_GIST_KEY = 'std_case_gh_gist';
@@ -422,8 +429,31 @@
 
   let statusMap = {};
   let editsMap = {};
+  let weakMap = {};
   try { statusMap = JSON.parse(localStorage.getItem(STORAGE_KEY_STATUS) || '{}'); } catch (e) {}
   try { editsMap = JSON.parse(localStorage.getItem(STORAGE_KEY_EDITS) || '{}'); } catch (e) {}
+  try { weakMap = JSON.parse(localStorage.getItem(STORAGE_KEY_WEAK) || '{}'); } catch (e) {}
+
+  function weakScore(id) {
+    const w = weakMap[id];
+    if (!w) return 0;
+    return (Number(w.m || 0) * 2) + Number(w.c || 0);
+  }
+  function weakBadgeHtml(id) {
+    const w = weakMap[id];
+    if (!w) return '';
+    const m = Number(w.m || 0), c = Number(w.c || 0);
+    if (m + c === 0) return '';
+    return `<span class="weak-badge" title="미암기 ${m}회 · 헷갈림 ${c}회">❌${m} 🔺${c}</span>`;
+  }
+  function bumpWeak(id, st) {
+    if (st !== 2 && st !== 3) return;
+    if (!weakMap[id]) weakMap[id] = { m: 0, c: 0 };
+    if (st === 3) weakMap[id].m = Number(weakMap[id].m || 0) + 1;
+    else if (st === 2) weakMap[id].c = Number(weakMap[id].c || 0) + 1;
+    idbSet(STORAGE_KEY_WEAK, weakMap);
+    try { localStorage.setItem(STORAGE_KEY_WEAK, JSON.stringify(weakMap)); } catch (e) {}
+  }
 
   let allCases = [];
   let filteredCases = [];
@@ -432,6 +462,7 @@
   let currentView = 'all';
   let currentSubject = 'ALL';
   let statusFilter = 'ALL';
+  let weakSort = false;
   let missionMode = false;
   let missionDoneIds = new Set();
   let fontScale = 1.0;
@@ -526,14 +557,35 @@
     Object.values(m).forEach(c => out.push(c));
     return out;
   }
+  function toggleWeakSort() {
+    weakSort = !weakSort;
+    const b = document.getElementById('weakSortBtn');
+    if (b) b.classList.toggle('active', weakSort);
+    if (weakSort) {
+      const ids = allCases.map(c => c.id);
+      for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+      ids.sort((a, b) => weakScore(b) - weakScore(a));
+      shuffledOrder = ids;
+    } else {
+      shuffledOrder = null;
+    }
+    displayLimit = PAGE_STEP;
+    recomputeAndRender();
+  }
   function shuffleCases() {
+    weakSort = false;
+    const b = document.getElementById('weakSortBtn'); if (b) b.classList.remove('active');
     const ids = allCases.map(c => c.id);
     for (let i = ids.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]];
     }
     shuffledOrder = ids; displayLimit = PAGE_STEP; recomputeAndRender();
   }
-  function resetOrder() { shuffledOrder = null; displayLimit = PAGE_STEP; recomputeAndRender(); }
+  function resetOrder() {
+    weakSort = false;
+    const b = document.getElementById('weakSortBtn'); if (b) b.classList.remove('active');
+    shuffledOrder = null; displayLimit = PAGE_STEP; recomputeAndRender();
+  }
 
   function recomputeAndRender() {
     const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
@@ -590,7 +642,7 @@
       const memoVal = editsMap[c.id + '_memo'] !== undefined ? editsMap[c.id + '_memo'] : esc(c.m);
       return `<li class="toc-item ${stCls}" data-id="${c.id}">
         <div class="toc-link-wrap">
-          <a href="#${c.id}" class="editable" data-edit-key="${c.id}_toc_title" ${editAttr} onclick="openAndScroll('${c.id}', event)">${tTitle}</a>
+          <a href="#${c.id}" class="editable" data-edit-key="${c.id}_toc_title" ${editAttr} onclick="openAndScroll('${c.id}', event)">${tTitle}</a>${weakBadgeHtml(c.id)}
           ${tIssueHtml}
           <div class="toc-memo" contenteditable="true" data-memo-for="${c.id}">${memoVal}</div>
         </div>
@@ -632,7 +684,7 @@
           <div class="card-header-top">
             <div class="card-title-wrap">
               <span class="card-no">[${esc(c.s)} #${esc(c.n)}]</span>
-              <span class="editable" data-edit-key="${c.id}_title" ${editAttr}>${titleHtml}</span>
+              <span class="editable" data-edit-key="${c.id}_title" ${editAttr}>${titleHtml}</span>${weakBadgeHtml(c.id)}
             </div>
             ${statusRowHtml(c.id, st)}
           </div>
@@ -709,10 +761,11 @@
       for (let i = ids.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]];
       }
+      if (weakSort) ids.sort((a, b) => weakScore(b) - weakScore(a));
       shuffledOrder = ids;
       displayLimit = PAGE_STEP;
     } else {
-      shuffledOrder = null;
+      if (!weakSort) shuffledOrder = null;
       displayLimit = PAGE_STEP;
     }
     const b = document.getElementById('missionBtn');
@@ -720,7 +773,7 @@
       b.classList.toggle('active', missionMode);
       b.textContent = missionMode ? '🎯 복습 중 (종료)' : '🎯 복습 시작';
     }
-    showToast(missionMode ? '🎯 복습 시작! (자동 섞임) [⭕/🔺/❌]를 누르면 저장 후 사라집니다.' : '복습 모드를 종료하고 원래 순서로 돌아왔습니다.');
+    showToast(missionMode ? (weakSort ? '🎯 취약순 복습 시작! 많이 틀린 순으로 출제됩니다.' : '🎯 복습 시작! (자동 섞임) [⭕/🔺/❌]를 누르면 저장 후 사라집니다.') : '복습 모드를 종료했습니다.');
     recomputeAndRender();
   }
   function statusRowHtml(id, st) {
@@ -738,13 +791,16 @@
     const cur = Number(statusMap[id] || 0);
     if (missionMode && st !== 1) {
       statusMap[id] = st;
+      bumpWeak(id, st);
       missionDoneIds.add(id);
       saveStatus();
       recomputeAndRender();
       return;
     }
     // 일반 모드에서 같은 버튼을 다시 누르면 취소되면서 '📘 학습(1)' 상태로 복귀
-    statusMap[id] = (cur === st && st !== 1) ? 1 : st;
+    const next = (cur === st && st !== 1) ? 1 : st;
+    if (next !== cur && (next === 2 || next === 3)) bumpWeak(id, next);
+    statusMap[id] = next;
     saveStatus();
     recomputeAndRender();
   }
@@ -1012,7 +1068,7 @@
     const msg = document.getElementById('syncModalMsg');
     try {
       const updatedAt = Number(localStorage.getItem(UPDATED_AT_KEY) || Date.now());
-      const content = JSON.stringify({ version: 3, updatedAt, status: statusMap, edits: editsMap });
+      const content = JSON.stringify({ version: 3, updatedAt, status: statusMap, edits: editsMap, weak: weakMap });
       const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {
         method: 'PATCH', headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ files: { [SYNC_FILENAME]: { content } } })
@@ -1038,12 +1094,15 @@
       if (manual || remoteTs >= localTs) {
         if (rem.status) statusMap = rem.status;
         if (rem.edits) editsMap = rem.edits;
+        if (rem.weak) weakMap = rem.weak;
         await idbSet(STORAGE_KEY_STATUS, statusMap);
         await idbSet(STORAGE_KEY_EDITS, editsMap);
+        await idbSet(STORAGE_KEY_WEAK, weakMap);
         await idbSet(UPDATED_AT_KEY, remoteTs || Date.now());
         try {
           localStorage.setItem(STORAGE_KEY_STATUS, JSON.stringify(statusMap));
           localStorage.setItem(STORAGE_KEY_EDITS, JSON.stringify(editsMap));
+          localStorage.setItem(STORAGE_KEY_WEAK, JSON.stringify(weakMap));
           localStorage.setItem(UPDATED_AT_KEY, String(remoteTs || Date.now()));
         } catch (e) {}
         recomputeAndRender();
@@ -1061,8 +1120,10 @@
     refreshSyncBtn();
     const idbSt = await idbGet(STORAGE_KEY_STATUS);
     const idbEd = await idbGet(STORAGE_KEY_EDITS);
+    const idbWk = await idbGet(STORAGE_KEY_WEAK);
     if (idbSt && Object.keys(idbSt).length >= Object.keys(statusMap).length) statusMap = idbSt;
     if (idbEd && Object.keys(idbEd).length >= Object.keys(editsMap).length) editsMap = idbEd;
+    if (idbWk && Object.keys(idbWk).length >= Object.keys(weakMap).length) weakMap = idbWk;
 
     const params = new URLSearchParams(location.search);
     currentView = VIEW_DEFS[params.get('view')] ? params.get('view') : 'all';
