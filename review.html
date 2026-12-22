@@ -557,7 +557,7 @@
     <button class="btn" onclick="resetOrder()">↺ 원순서</button>
     <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
     <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 숨기기</button>
-    <button class="btn" onclick="importDbSeed()" title="학습방 DB(db_review_seed.json)에서 새 항목만 병합 추가">📥 학습방 DB</button>
+    <button class="btn" onclick="openBulkAddModal()" title="문제 / 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
     <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
@@ -605,6 +605,35 @@
       <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;">
         <button class="btn btn-ok" onclick="saveModalItem()">💾 저장</button>
         <button class="btn" onclick="closeItemModal()">취소</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 일괄 추가 모달 (문제 / 정답) -->
+  <div class="modal-backdrop" id="bulkAddModal" onclick="if(event.target===this) closeBulkAddModal()">
+    <div class="modal-box">
+      <h3 style="margin-bottom:6px;">📥 일괄 추가 (문제 / 정답)</h3>
+      <p style="font-size:0.83em;color:var(--muted-color);margin-bottom:8px;">
+        한 줄에 하나씩 <b>문제 / 정답</b> 형식으로 붙여넣으세요. 중간에 <b>[형사 / 형법]</b>, <b>[민법]</b>, <b>[공법]</b>처럼 대괄호 헤더를 쓰면 아래 줄들이 해당 영역으로 자동 분류됩니다. (탭·<code>::</code> 구분도 인식)
+      </p>
+      <label class="form-label">대영역 (필수)</label>
+      <div class="chip-group" id="bulkGroupChips">
+        <button type="button" class="btn active" data-bg="형사" onclick="selectBulkGroup('형사')">형사</button>
+        <button type="button" class="btn" data-bg="민사" onclick="selectBulkGroup('민사')">민사</button>
+        <button type="button" class="btn" data-bg="공법" onclick="selectBulkGroup('공법')">공법</button>
+        <button type="button" class="btn" data-bg="지재법" onclick="selectBulkGroup('지재법')">지재법</button>
+      </div>
+      <label class="form-label">세부 과목 / 영역 (선택 — 비워두셔도 됩니다)</label>
+      <div class="chip-group" id="bulkSubChips" style="margin-bottom:6px;"></div>
+      <input type="text" id="bulkSubInput" class="form-input" placeholder="직접 입력 가능 (예: 형법, 민법, 헌법 등)">
+
+      <label class="form-label">내용 붙여넣기 (한 줄당 1문제)</label>
+      <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="updateBulkPreview()" placeholder="예시:&#10;[형사 / 형법]&#10;예비죄 중지미수 준용 여부 / (소극) 양형으로 해결&#10;&#10;[민법]&#10;채권자취소권의 제척기간 / 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법]&#10;처분의 개념 / 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
+      <div id="bulkMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+        <button class="btn" style="margin-right:auto;" onclick="importDbSeed()" title="기존 data/db_review_seed.json 병합">📂 DB 파일 가져오기</button>
+        <button class="btn btn-ok" onclick="applyBulkAdd()">➕ 한 번에 추가</button>
+        <button class="btn" onclick="closeBulkAddModal()">닫기</button>
       </div>
     </div>
   </div>
@@ -1471,6 +1500,148 @@
     if (hd && /<mark\b/i.test(hd)) document.execCommand('insertHTML', false, sanitizePaste(hd));
     else document.execCommand('insertText', false, ev.clipboardData.getData('text/plain') || '');
   });
+
+  // ===== 일괄 추가 (문제 / 정답) =====
+  let bulkGroup = '형사';
+  function selectBulkGroup(grp) {
+    bulkGroup = grp;
+    document.querySelectorAll('#bulkGroupChips [data-bg]').forEach(b => b.classList.toggle('active', b.getAttribute('data-bg') === grp));
+    const chips = document.getElementById('bulkSubChips');
+    const subs = DEFAULT_SUBS[grp] || [];
+    chips.innerHTML = `<button type="button" class="btn" onclick="document.getElementById('bulkSubInput').value=''">미지정</button>` +
+      subs.map(s => `<button type="button" class="btn" onclick="document.getElementById('bulkSubInput').value='${s}'">${s}</button>`).join('');
+  }
+  function openBulkAddModal() {
+    selectBulkGroup(currentGroup === 'ALL' ? '형사' : currentGroup);
+    document.getElementById('bulkSubInput').value = (currentSub !== 'ALL' && currentSub !== '__NONE__') ? currentSub : '';
+    document.getElementById('bulkTextarea').value = '';
+    document.getElementById('bulkMsg').textContent = '';
+    document.getElementById('bulkAddModal').classList.add('show');
+    setTimeout(() => document.getElementById('bulkTextarea').focus(), 50);
+  }
+  function closeBulkAddModal() { document.getElementById('bulkAddModal').classList.remove('show'); }
+
+  function resolveSectionHeader(headerText) {
+    const GROUP_ALIAS = {
+      '형사': '형사', '형사법': '형사',
+      '민사': '민사', '민사법': '민사',
+      '공법': '공법',
+      '지재법': '지재법', '지재': '지재법', '지재권': '지재법', '지식재산권법': '지재법'
+    };
+    const SUB_TO_GROUP = {
+      '형법': ['형사', '형법'],
+      '형소법': ['형사', '형사소송법'], '형사소송법': ['형사', '형사소송법'],
+      '민법': ['민사', '민법'],
+      '민소법': ['민사', '민사소송법'], '민사소송법': ['민사', '민사소송법'],
+      '상법': ['민사', '상법'],
+      '헌법': ['공법', '헌법'],
+      '행정법': ['공법', '행정법'], '행정': ['공법', '행정법'],
+      '특허법': ['지재법', '특허법'], '특허': ['지재법', '특허법'],
+      '저작권법': ['지재법', '저작권법'], '저작권': ['지재법', '저작권법']
+    };
+    const parts = headerText.split(/[\/·,\-|]/).map(p => p.trim()).filter(Boolean);
+    if (!parts.length) return null;
+    const p0 = parts[0];
+    if (GROUP_ALIAS[p0]) {
+      const grp = GROUP_ALIAS[p0];
+      let sub = parts.slice(1).join(' ').trim();
+      if (SUB_TO_GROUP[sub] && SUB_TO_GROUP[sub][0] === grp) sub = SUB_TO_GROUP[sub][1];
+      return { group: grp, sub };
+    }
+    if (SUB_TO_GROUP[p0]) {
+      return { group: SUB_TO_GROUP[p0][0], sub: SUB_TO_GROUP[p0][1] };
+    }
+    return null;
+  }
+
+  function parseBulkLines(raw) {
+    const lines = String(raw || '').split(/\r?\n/);
+    const defaultGrp = bulkGroup;
+    const defaultSub = document.getElementById('bulkSubInput').value.trim();
+    let curGrp = defaultGrp;
+    let curSub = defaultSub;
+    const parsed = [];
+    lines.forEach(ln => {
+      const s = ln.trim();
+      if (!s) return;
+      // 대괄호 섹션 헤더 인식: [형사 / 형법], [민법], [공법] 등
+      const hm = s.match(/^\[([^\[\]]{1,30})\]$/);
+      if (hm) {
+        const resolved = resolveSectionHeader(hm[1].trim());
+        if (resolved) {
+          curGrp = resolved.group;
+          curSub = resolved.sub;
+          return;
+        }
+      }
+      let q = '', a = '';
+      if (s.includes('/')) {
+        const idx = s.indexOf('/');
+        q = s.slice(0, idx).trim();
+        a = s.slice(idx + 1).trim();
+      } else if (s.includes('::')) {
+        const idx = s.indexOf('::');
+        q = s.slice(0, idx).trim();
+        a = s.slice(idx + 2).trim();
+      } else if (s.includes('\t')) {
+        const idx = s.indexOf('\t');
+        q = s.slice(0, idx).trim();
+        a = s.slice(idx + 1).trim();
+      } else {
+        q = s;
+        a = '';
+      }
+      if (q) parsed.push({ group: curGrp, sub: curSub, q, a });
+    });
+    return parsed;
+  }
+
+  function updateBulkPreview() {
+    const arr = parseBulkLines(document.getElementById('bulkTextarea').value);
+    const msg = document.getElementById('bulkMsg');
+    if (!arr.length) { msg.textContent = ''; return; }
+    const gCnt = {};
+    arr.forEach(x => { gCnt[x.group] = (gCnt[x.group] || 0) + 1; });
+    const summary = Object.entries(gCnt).map(([g, c]) => `${g} ${c}`).join(' · ');
+    msg.textContent = `📌 총 ${arr.length}건 인식 (${summary})`;
+  }
+
+  function applyBulkAdd() {
+    const raw = document.getElementById('bulkTextarea').value;
+    const arr = parseBulkLines(raw);
+    const msg = document.getElementById('bulkMsg');
+    if (!arr.length) {
+      msg.textContent = '⚠️ 추가할 내용이 없습니다. 한 줄에 "문제 / 정답" 형식으로 입력하세요.';
+      return;
+    }
+    const now = Date.now();
+    const touchedGroups = new Set();
+    // 입력한 순서 그대로 위에서부터 보이도록 역순으로 unshift
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const row = arr[i];
+      const memoHtml = escapeHtml(row.a);
+      touchedGroups.add(row.group);
+      items.unshift({
+        id: 'rev_' + now + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+        group: row.group,
+        sub: row.sub || '',
+        status: 1,
+        missCount: 0,
+        confCount: 0,
+        title: escapeHtml(row.q),
+        issue: '',
+        memo: memoHtml,
+        source: '',
+        body: memoHtml
+      });
+    }
+    touchedGroups.forEach(g => dirtyGroups.add(g));
+    saveItems(true);
+    closeBulkAddModal();
+    renderSubBar();
+    renderAll();
+    showToast(`✅ ${arr.length}건을 한 번에 추가했습니다!`);
+  }
 
   async function importDbSeed() {
     try {
