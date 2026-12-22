@@ -557,7 +557,7 @@
     <button class="btn" onclick="resetOrder()">↺ 원순서</button>
     <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
     <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 숨기기</button>
-    <button class="btn" onclick="openBulkAddModal()" title="문제 / 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
+    <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
     <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
@@ -609,12 +609,12 @@
     </div>
   </div>
 
-  <!-- 일괄 추가 모달 (문제 / 정답) -->
+  <!-- 일괄 추가 모달 (문제 // 정답) -->
   <div class="modal-backdrop" id="bulkAddModal" onclick="if(event.target===this) closeBulkAddModal()">
     <div class="modal-box">
-      <h3 style="margin-bottom:6px;">📥 일괄 추가 (문제 / 정답)</h3>
+      <h3 style="margin-bottom:6px;">📥 일괄 추가 (문제 // 정답)</h3>
       <p style="font-size:0.83em;color:var(--muted-color);margin-bottom:8px;">
-        한 줄에 하나씩 <b>문제 / 정답</b> 형식으로 붙여넣으세요. 중간에 <b>[형사 / 형법]</b>, <b>[민법]</b>, <b>[공법]</b>처럼 대괄호 헤더를 쓰면 아래 줄들이 해당 영역으로 자동 분류됩니다. (탭·<code>::</code> 구분도 인식)
+        한 줄에 하나씩 <b>문제 // 정답</b> 형식으로 붙여넣으세요. (본문 안의 단일 <code>/</code>는 분리되지 않습니다.) 중간에 <b>[형사 / 형법]</b>, <b>[민법]</b>, <b>[공법]</b>처럼 대괄호 헤더를 쓰면 아래 줄들이 해당 영역으로 자동 분류됩니다. (탭·<code>::</code> 구분도 인식)
       </p>
       <label class="form-label">대영역 (필수)</label>
       <div class="chip-group" id="bulkGroupChips">
@@ -628,7 +628,7 @@
       <input type="text" id="bulkSubInput" class="form-input" placeholder="직접 입력 가능 (예: 형법, 민법, 헌법 등)">
 
       <label class="form-label">내용 붙여넣기 (한 줄당 1문제)</label>
-      <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="updateBulkPreview()" placeholder="예시:&#10;[형사 / 형법]&#10;예비죄 중지미수 준용 여부 / (소극) 양형으로 해결&#10;&#10;[민법]&#10;채권자취소권의 제척기간 / 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법]&#10;처분의 개념 / 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
+      <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="updateBulkPreview()" placeholder="예시:&#10;[형사 / 형법]&#10;예비죄 중지미수 준용 여부 // (소극) 양형으로 해결&#10;&#10;[민법]&#10;채권자취소권의 제척기간 // 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법]&#10;처분의 개념 // 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
       <div id="bulkMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
         <button class="btn" style="margin-right:auto;" onclick="importDbSeed()" title="기존 data/db_review_seed.json 병합">📂 DB 파일 가져오기</button>
@@ -1575,10 +1575,10 @@
         }
       }
       let q = '', a = '';
-      if (s.includes('/')) {
-        const idx = s.indexOf('/');
+      if (s.includes('//')) {
+        const idx = s.indexOf('//');
         q = s.slice(0, idx).trim();
-        a = s.slice(idx + 1).trim();
+        a = s.slice(idx + 2).trim();
       } else if (s.includes('::')) {
         const idx = s.indexOf('::');
         q = s.slice(0, idx).trim();
@@ -1611,7 +1611,7 @@
     const arr = parseBulkLines(raw);
     const msg = document.getElementById('bulkMsg');
     if (!arr.length) {
-      msg.textContent = '⚠️ 추가할 내용이 없습니다. 한 줄에 "문제 / 정답" 형식으로 입력하세요.';
+      msg.textContent = '⚠️ 추가할 내용이 없습니다. 한 줄에 "문제 // 정답" 형식으로 입력하세요.';
       return;
     }
     const now = Date.now();
