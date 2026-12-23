@@ -1758,7 +1758,8 @@
     // 입력한 순서 그대로 위에서부터 보이도록 역순으로 unshift
     for (let i = arr.length - 1; i >= 0; i--) {
       const row = arr[i];
-      const memoHtml = escapeHtml(row.a);
+      const hl = (s) => escapeHtml(s).replace(/==([^=\r\n]+?)==/g, '<mark class="hl">$1</mark>');
+      const memoHtml = hl(row.a);
       touchedGroups.add(row.group);
       items.unshift({
         id: 'rev_' + now + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
@@ -1768,7 +1769,7 @@
         status: 1,
         missCount: 0,
         confCount: 0,
-        title: escapeHtml(row.q),
+        title: hl(row.q),
         issue: '',
         memo: memoHtml,
         source: '',
