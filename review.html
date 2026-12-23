@@ -264,6 +264,31 @@
     background: rgba(124, 58, 237, 0.12);
     color: var(--accent-color);
   }
+  .type-badge {
+    display: inline-block;
+    font-size: 0.74em;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-right: 4px;
+  }
+  .type-badge.t-case { background: rgba(37, 99, 235, 0.14); color: #1d4ed8; }
+  .type-badge.t-rec { background: rgba(217, 119, 6, 0.16); color: #b45309; }
+  .type-badge.t-mc { background: rgba(5, 150, 105, 0.15); color: #047857; }
+  body.dark-mode .type-badge.t-case { background: rgba(96, 165, 250, 0.22); color: #93c5fd; }
+  body.dark-mode .type-badge.t-rec { background: rgba(251, 191, 36, 0.22); color: #fcd34d; }
+  body.dark-mode .type-badge.t-mc { background: rgba(52, 211, 153, 0.22); color: #6ee7b7; }
+  .sub-bar-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border-color);
+    margin: 0 4px;
+  }
+  .btn.type-btn.active {
+    background: #0f766e;
+    border-color: #0f766e;
+    color: #fff;
+  }
   .toc-issue {
     font-size: 0.88em;
     color: var(--muted-color);
@@ -586,6 +611,9 @@
       <div class="chip-group" id="modalSubChips" style="margin-bottom:6px;"></div>
       <input type="text" id="itemSubInput" class="form-input" placeholder="직접 입력 가능 (예: 형법, 민집법, 총론 등)">
 
+      <label class="form-label">시험 유형 (선택 — 지재법은 사례 전용)</label>
+      <div class="chip-group" id="modalTypeChips"></div>
+
       <label class="form-label">제목 (필수)</label>
       <input type="text" id="itemTitleInput" class="form-input" placeholder="예: 위법수집증거 배제법칙">
 
@@ -627,8 +655,11 @@
       <div class="chip-group" id="bulkSubChips" style="margin-bottom:6px;"></div>
       <input type="text" id="bulkSubInput" class="form-input" placeholder="직접 입력 가능 (예: 형법, 민법, 헌법 등)">
 
+      <label class="form-label">시험 유형 기본값 (선택 — 헤더에 적으면 자동 전환)</label>
+      <div class="chip-group" id="bulkTypeChips"></div>
+
       <label class="form-label">내용 붙여넣기 (한 줄당 1문제)</label>
-      <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="updateBulkPreview()" placeholder="예시:&#10;[형사 / 형법]&#10;예비죄 중지미수 준용 여부 // (소극) 양형으로 해결&#10;&#10;[민법]&#10;채권자취소권의 제척기간 // 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법]&#10;처분의 개념 // 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
+      <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="updateBulkPreview()" placeholder="예시:&#10;[형사 / 형법 / 사례]&#10;예비죄 중지미수 준용 여부 // (소극) 양형으로 해결&#10;&#10;[민법 / 선택]&#10;채권자취소권의 제척기간 // 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법 / 기록]&#10;처분의 개념 // 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
       <div id="bulkMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
         <button class="btn" style="margin-right:auto;" onclick="importDbSeed()" title="기존 data/db_review_seed.json 병합">📂 DB 파일 가져오기</button>
@@ -736,11 +767,13 @@
     '공법': ['헌법', '행정법'],
     '지재법': ['특허법', '저작권법']
   };
+  const EXAM_TYPES = ['사례', '기록', '선택'];
   const STATUS_CYCLE = [0, 1, 4, 2, 3];
 
   let items = [];
   let currentGroup = 'ALL';
   let currentSub = 'ALL';
+  let currentType = 'ALL';
   let statusFilter = 'ALL';
   let weakSort = false;
   let missionMode = false;
@@ -752,6 +785,7 @@
   let lastOpenedId = null;
   let editingItemId = null;
   let modalGroup = '형사';
+  let modalType = '';
   let shuffledOrder = null;
   const openCardIds = new Set();
   const hlUndoStack = [];
@@ -777,7 +811,7 @@
     } catch (e) {
       try {
         // 용량 초과 시 허브 통계용 경량 버전만 저장
-        const slim = items.map(x => ({ id: x.id, group: x.group, sub: x.sub, status: x.status }));
+        const slim = items.map(x => ({ id: x.id, group: x.group, sub: x.sub, type: x.type || '', status: x.status }));
         localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(slim));
         localStorage.setItem(REVIEW_UPDATED_KEY, String(now));
       } catch (e2) {}
@@ -823,9 +857,21 @@
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  function typeBadgeHtml(tp) {
+    if (!tp) return '';
+    const cls = tp === '사례' ? 't-case' : (tp === '기록' ? 't-rec' : 't-mc');
+    return `<span class="type-badge ${cls}">${escapeHtml(tp)}</span>`;
+  }
+  function normType(tp) {
+    const s = String(tp || '').trim();
+    if (s === '사례' || s === '기록' || s === '선택') return s;
+    return '';
+  }
+
   function setGroup(grp) {
     currentGroup = grp;
     currentSub = 'ALL';
+    if (grp === '지재법' && (currentType === '기록' || currentType === '선택')) currentType = 'ALL';
     document.querySelectorAll('#groupBar [data-grp]').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-grp') === grp);
     });
@@ -841,29 +887,49 @@
     renderAll();
   }
 
+  function setTypeFilter(tp) {
+    currentType = (tp === 'ALL' || currentType === tp) ? 'ALL' : tp;
+    document.querySelectorAll('#subBar [data-type]').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-type') === currentType);
+    });
+    renderAll();
+  }
+
   function renderSubBar() {
     const bar = document.getElementById('subBar');
-    if (currentGroup === 'ALL') {
-      bar.style.display = 'none';
-      bar.innerHTML = '';
-      return;
+    let html = '';
+    if (currentGroup !== 'ALL') {
+      const baseSubs = DEFAULT_SUBS[currentGroup] || [];
+      const customSubs = [];
+      let hasEmptySub = false;
+      items.forEach(it => {
+        if (it.group !== currentGroup) return;
+        const s = (it.sub || '').trim();
+        if (!s) hasEmptySub = true;
+        else if (!baseSubs.includes(s) && !customSubs.includes(s)) customSubs.push(s);
+      });
+      const allSubs = [...baseSubs, ...customSubs];
+      html += `<button class="btn ${currentSub === 'ALL' ? 'active' : ''}" data-sub="ALL" onclick="setSub('ALL')">전체</button>`;
+      allSubs.forEach(s => {
+        html += `<button class="btn ${currentSub === s ? 'active' : ''}" data-sub="${escapeHtml(s)}" onclick="setSub('${escapeHtml(s).replace(/'/g, "\'")}')">${escapeHtml(s)}</button>`;
+      });
+      if (hasEmptySub) {
+        html += `<button class="btn ${currentSub === '__NONE__' ? 'active' : ''}" data-sub="__NONE__" onclick="setSub('__NONE__')">(세부 미지정)</button>`;
+      }
+      html += `<span class="sub-bar-sep"></span>`;
     }
-    const baseSubs = DEFAULT_SUBS[currentGroup] || [];
-    const customSubs = [];
-    let hasEmpty = false;
+    // 시험 유형 필터 (한 번 더 누르면 해제 → 전체)
+    const availTypes = (currentGroup === '지재법') ? ['사례'] : EXAM_TYPES;
+    let hasEmptyType = false;
     items.forEach(it => {
-      if (it.group !== currentGroup) return;
-      const s = (it.sub || '').trim();
-      if (!s) hasEmpty = true;
-      else if (!baseSubs.includes(s) && !customSubs.includes(s)) customSubs.push(s);
+      if (currentGroup !== 'ALL' && it.group !== currentGroup) return;
+      if (!normType(it.type)) hasEmptyType = true;
     });
-    const allSubs = [...baseSubs, ...customSubs];
-    let html = `<button class="btn ${currentSub === 'ALL' ? 'active' : ''}" data-sub="ALL" onclick="setSub('ALL')">전체</button>`;
-    allSubs.forEach(s => {
-      html += `<button class="btn ${currentSub === s ? 'active' : ''}" data-sub="${escapeHtml(s)}" onclick="setSub('${escapeHtml(s).replace(/'/g, "\'")}')">${escapeHtml(s)}</button>`;
+    availTypes.forEach(t => {
+      html += `<button class="btn type-btn ${currentType === t ? 'active' : ''}" data-type="${t}" onclick="setTypeFilter('${t}')">${t}</button>`;
     });
-    if (hasEmpty) {
-      html += `<button class="btn ${currentSub === '__NONE__' ? 'active' : ''}" data-sub="__NONE__" onclick="setSub('__NONE__')">(세부 미지정)</button>`;
+    if (hasEmptyType) {
+      html += `<button class="btn type-btn ${currentType === '__NONE__' ? 'active' : ''}" data-type="__NONE__" onclick="setTypeFilter('__NONE__')">(유형 미지정)</button>`;
     }
     bar.innerHTML = html;
     bar.style.display = 'flex';
@@ -1052,12 +1118,16 @@
     const q = (document.getElementById('searchInput').value || '').toLowerCase();
     const ordered = getOrderedItems();
 
-    // 대영역/세부영역 필터된 목록 기준 카운트 계산
+    // 대영역/세부영역/시험유형 필터된 목록 기준 카운트 계산
     const inScope = ordered.filter(it => {
       if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
       if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
         const s = (it.sub || '').trim();
         if (currentSub === '__NONE__' ? s !== '' : s !== currentSub) return false;
+      }
+      if (currentType !== 'ALL') {
+        const tp = normType(it.type);
+        if (currentType === '__NONE__' ? tp !== '' : tp !== currentType) return false;
       }
       return true;
     });
@@ -1082,7 +1152,7 @@
       if (statusFilter === '3' && st !== 3) return false;
       if (statusFilter === '23' && st !== 2 && st !== 3) return false;
       if (q) {
-        const blob = `${it.group} ${it.sub || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
+        const blob = `${it.group} ${it.sub || ''} ${it.type || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
         if (!blob.includes(q)) return false;
       }
       return true;
@@ -1110,7 +1180,7 @@
         <li class="toc-item ${stCls}" data-id="${it.id}">
           <div class="toc-link-wrap">
             <a href="#${it.id}" class="editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
-              <span class="toc-badge">${escapeHtml(badge)}</span>${it.title}${weakBadgeItem(it)}
+              <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${it.title}${weakBadgeItem(it)}
             </a>
             ${issueHtml}
             <div class="toc-memo" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
@@ -1138,7 +1208,7 @@
           <div class="card-header">
             <div class="card-header-top">
               <div class="card-title-wrap">
-                <span class="toc-badge">${escapeHtml(badge)}</span>
+                <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}
                 <span class="editable" data-id="${it.id}" data-field="title" ${editAttr}>${it.title}</span>${weakBadgeItem(it)}
               </div>
               ${statusRowHtml(it.id, st)}
@@ -1178,6 +1248,7 @@
         if (field === 'title' && el.tagName === 'A') {
           const clone = el.cloneNode(true);
           const b = clone.querySelector('.toc-badge'); if (b) b.remove();
+          const tb = clone.querySelector('.type-badge'); if (tb) tb.remove();
           const w = clone.querySelector('.weak-badge'); if (w) w.remove();
           val = clone.innerHTML;
         }
@@ -1197,7 +1268,7 @@
           const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
           document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(other => {
             if (other !== el) {
-              if (other.tagName === 'A') other.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${val}${weakBadgeItem(it)}`;
+              if (other.tagName === 'A') other.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
               else other.innerHTML = val;
             }
           });
@@ -1214,6 +1285,21 @@
   }
 
   // ===== 항목 추가 / 정보 수정 / 삭제 =====
+  function renderModalTypeChips() {
+    const wrap = document.getElementById('modalTypeChips');
+    if (!wrap) return;
+    if (modalGroup === '지재법') {
+      modalType = '사례';
+      wrap.innerHTML = `<button type="button" class="btn active" data-t="사례" onclick="selectModalType('사례')">사례 (지재법 전용)</button>`;
+      return;
+    }
+    wrap.innerHTML = `<button type="button" class="btn ${modalType === '' ? 'active' : ''}" data-t="" onclick="selectModalType('')">미지정</button>` +
+      EXAM_TYPES.map(t => `<button type="button" class="btn ${modalType === t ? 'active' : ''}" data-t="${t}" onclick="selectModalType('${t}')">${t}</button>`).join('');
+  }
+  function selectModalType(tp) {
+    modalType = tp;
+    renderModalTypeChips();
+  }
   function selectModalGroup(grp) {
     modalGroup = grp;
     document.querySelectorAll('#modalGroupChips [data-g]').forEach(b => b.classList.toggle('active', b.getAttribute('data-g') === grp));
@@ -1221,12 +1307,15 @@
     const subs = DEFAULT_SUBS[grp] || [];
     chips.innerHTML = `<button type="button" class="btn" onclick="document.getElementById('itemSubInput').value=''">미지정</button>` +
       subs.map(s => `<button type="button" class="btn" onclick="document.getElementById('itemSubInput').value='${s}'">${s}</button>`).join('');
+    renderModalTypeChips();
   }
 
   function openAddModal() {
     editingItemId = null;
     document.getElementById('itemModalTitle').textContent = '➕ 복습 항목 추가';
-    selectModalGroup(currentGroup === 'ALL' ? '형사' : currentGroup);
+    const defGrp = currentGroup === 'ALL' ? '형사' : currentGroup;
+    modalType = defGrp === '지재법' ? '사례' : ((currentType !== 'ALL' && currentType !== '__NONE__') ? currentType : '');
+    selectModalGroup(defGrp);
     document.getElementById('itemSubInput').value = (currentSub !== 'ALL' && currentSub !== '__NONE__') ? currentSub : '';
     document.getElementById('itemTitleInput').value = '';
     document.getElementById('itemIssueInput').value = '';
@@ -1243,6 +1332,7 @@
     if (!it) return;
     editingItemId = id;
     document.getElementById('itemModalTitle').textContent = '📝 복습 항목 정보 수정';
+    modalType = normType(it.type);
     selectModalGroup(it.group || '형사');
     document.getElementById('itemSubInput').value = it.sub || '';
     const strip = (h) => { const d = document.createElement('div'); d.innerHTML = h || ''; return d.innerText || d.textContent || ''; };
@@ -1272,6 +1362,7 @@
     const data = {
       group: modalGroup,
       sub: document.getElementById('itemSubInput').value.trim(),
+      type: modalGroup === '지재법' ? '사례' : normType(modalType),
       title: escapeHtml(title),
       issue: escapeHtml(document.getElementById('itemIssueInput').value.trim()),
       memo: escapeHtml(rawMemo).replace(/\n/g, '<br>'),
@@ -1501,8 +1592,25 @@
     else document.execCommand('insertText', false, ev.clipboardData.getData('text/plain') || '');
   });
 
-  // ===== 일괄 추가 (문제 / 정답) =====
+  // ===== 일괄 추가 (문제 // 정답) =====
   let bulkGroup = '형사';
+  let bulkType = '';
+  function renderBulkTypeChips() {
+    const wrap = document.getElementById('bulkTypeChips');
+    if (!wrap) return;
+    if (bulkGroup === '지재법') {
+      bulkType = '사례';
+      wrap.innerHTML = `<button type="button" class="btn active" data-bt="사례" onclick="selectBulkType('사례')">사례 (지재법 전용)</button>`;
+      return;
+    }
+    wrap.innerHTML = `<button type="button" class="btn ${bulkType === '' ? 'active' : ''}" data-bt="" onclick="selectBulkType('')">미지정</button>` +
+      EXAM_TYPES.map(t => `<button type="button" class="btn ${bulkType === t ? 'active' : ''}" data-bt="${t}" onclick="selectBulkType('${t}')">${t}</button>`).join('');
+  }
+  function selectBulkType(tp) {
+    bulkType = tp;
+    renderBulkTypeChips();
+    updateBulkPreview();
+  }
   function selectBulkGroup(grp) {
     bulkGroup = grp;
     document.querySelectorAll('#bulkGroupChips [data-bg]').forEach(b => b.classList.toggle('active', b.getAttribute('data-bg') === grp));
@@ -1510,9 +1618,13 @@
     const subs = DEFAULT_SUBS[grp] || [];
     chips.innerHTML = `<button type="button" class="btn" onclick="document.getElementById('bulkSubInput').value=''">미지정</button>` +
       subs.map(s => `<button type="button" class="btn" onclick="document.getElementById('bulkSubInput').value='${s}'">${s}</button>`).join('');
+    renderBulkTypeChips();
+    updateBulkPreview();
   }
   function openBulkAddModal() {
-    selectBulkGroup(currentGroup === 'ALL' ? '형사' : currentGroup);
+    const defGrp = currentGroup === 'ALL' ? '형사' : currentGroup;
+    bulkType = defGrp === '지재법' ? '사례' : ((currentType !== 'ALL' && currentType !== '__NONE__') ? currentType : '');
+    selectBulkGroup(defGrp);
     document.getElementById('bulkSubInput').value = (currentSub !== 'ALL' && currentSub !== '__NONE__') ? currentSub : '';
     document.getElementById('bulkTextarea').value = '';
     document.getElementById('bulkMsg').textContent = '';
@@ -1539,19 +1651,33 @@
       '특허법': ['지재법', '특허법'], '특허': ['지재법', '특허법'],
       '저작권법': ['지재법', '저작권법'], '저작권': ['지재법', '저작권법']
     };
+    const TYPE_ALIAS = {
+      '사례': '사례', '사례형': '사례',
+      '기록': '기록', '기록형': '기록',
+      '선택': '선택', '선택형': '선택', '객관식': '선택'
+    };
     const parts = headerText.split(/[\/·,\-|]/).map(p => p.trim()).filter(Boolean);
     if (!parts.length) return null;
-    const p0 = parts[0];
-    if (GROUP_ALIAS[p0]) {
-      const grp = GROUP_ALIAS[p0];
-      let sub = parts.slice(1).join(' ').trim();
-      if (SUB_TO_GROUP[sub] && SUB_TO_GROUP[sub][0] === grp) sub = SUB_TO_GROUP[sub][1];
-      return { group: grp, sub };
+    // 단독 유형 헤더: [사례], [기록], [선택]
+    if (parts.length === 1 && TYPE_ALIAS[parts[0]]) {
+      return { typeOnly: TYPE_ALIAS[parts[0]] };
     }
-    if (SUB_TO_GROUP[p0]) {
-      return { group: SUB_TO_GROUP[p0][0], sub: SUB_TO_GROUP[p0][1] };
-    }
-    return null;
+    let grp = null, sub = '', type = undefined;
+    const rest = [];
+    parts.forEach((p, idx) => {
+      if (TYPE_ALIAS[p]) { type = TYPE_ALIAS[p]; return; }
+      if (idx === 0 && GROUP_ALIAS[p]) { grp = GROUP_ALIAS[p]; return; }
+      if (SUB_TO_GROUP[p]) {
+        if (!grp) grp = SUB_TO_GROUP[p][0];
+        if (!sub) sub = SUB_TO_GROUP[p][1];
+        return;
+      }
+      rest.push(p);
+    });
+    if (!grp) return null;
+    if (!sub && rest.length) sub = rest.join(' ').trim();
+    if (grp === '지재법') type = '사례';
+    return { group: grp, sub, type };
   }
 
   function parseBulkLines(raw) {
@@ -1560,17 +1686,24 @@
     const defaultSub = document.getElementById('bulkSubInput').value.trim();
     let curGrp = defaultGrp;
     let curSub = defaultSub;
+    let curType = defaultGrp === '지재법' ? '사례' : normType(bulkType);
     const parsed = [];
     lines.forEach(ln => {
       const s = ln.trim();
       if (!s) return;
-      // 대괄호 섹션 헤더 인식: [형사 / 형법], [민법], [공법] 등
-      const hm = s.match(/^\[([^\[\]]{1,30})\]$/);
+      // 대괄호 섹션 헤더 인식: [형사 / 형법 / 사례], [민법 / 선택], [공법 / 기록], [선택] 등
+      const hm = s.match(/^\[([^\[\]]{1,40})\]$/);
       if (hm) {
         const resolved = resolveSectionHeader(hm[1].trim());
         if (resolved) {
-          curGrp = resolved.group;
-          curSub = resolved.sub;
+          if (resolved.typeOnly) {
+            curType = (curGrp === '지재법') ? '사례' : resolved.typeOnly;
+          } else {
+            curGrp = resolved.group;
+            curSub = resolved.sub;
+            if (resolved.type !== undefined) curType = resolved.type;
+            else if (curGrp === '지재법') curType = '사례';
+          }
           return;
         }
       }
@@ -1591,7 +1724,7 @@
         q = s;
         a = '';
       }
-      if (q) parsed.push({ group: curGrp, sub: curSub, q, a });
+      if (q) parsed.push({ group: curGrp, sub: curSub, type: curType, q, a });
     });
     return parsed;
   }
@@ -1601,9 +1734,15 @@
     const msg = document.getElementById('bulkMsg');
     if (!arr.length) { msg.textContent = ''; return; }
     const gCnt = {};
-    arr.forEach(x => { gCnt[x.group] = (gCnt[x.group] || 0) + 1; });
-    const summary = Object.entries(gCnt).map(([g, c]) => `${g} ${c}`).join(' · ');
-    msg.textContent = `📌 총 ${arr.length}건 인식 (${summary})`;
+    const tCnt = {};
+    arr.forEach(x => {
+      gCnt[x.group] = (gCnt[x.group] || 0) + 1;
+      const tk = x.type || '미지정';
+      tCnt[tk] = (tCnt[tk] || 0) + 1;
+    });
+    const gSummary = Object.entries(gCnt).map(([g, c]) => `${g} ${c}`).join(' · ');
+    const tSummary = Object.entries(tCnt).map(([t, c]) => `${t} ${c}`).join(' · ');
+    msg.textContent = `📌 총 ${arr.length}건 인식 (${gSummary} | ${tSummary})`;
   }
 
   function applyBulkAdd() {
@@ -1625,6 +1764,7 @@
         id: 'rev_' + now + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
         group: row.group,
         sub: row.sub || '',
+        type: row.group === '지재법' ? '사례' : normType(row.type),
         status: 1,
         missCount: 0,
         confCount: 0,
