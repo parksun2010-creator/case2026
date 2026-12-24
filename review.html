@@ -659,7 +659,7 @@
     <div class="modal-box">
       <h3 style="margin-bottom:6px;">📥 일괄 추가 (문제 // 정답)</h3>
       <p style="font-size:0.83em;color:var(--muted-color);margin-bottom:8px;">
-        한 줄에 하나씩 <b>문제 // 정답</b> 형식으로 붙여넣으세요. (본문 안의 단일 <code>/</code>는 분리되지 않습니다.) 중간에 <b>[형사 / 형법]</b>, <b>[민법]</b>, <b>[공법]</b>처럼 대괄호 헤더를 쓰면 아래 줄들이 해당 영역으로 자동 분류됩니다. (탭·<code>::</code> 구분도 인식)
+        <b>문제 // 정답</b> 형식으로 붙여넣으세요. <b>빈 줄로 문제를 구분</b>하면 여러 줄 답안(<code>문제 //</code> 다음 줄 또는 다음 줄 <code>// 정답</code>)도 1문제로 인식됩니다. (단일 <code>/</code>는 보존, <code>==형광펜==</code> 자동 변환, <b>[형사 / 형법 / 사례]</b> 헤더 자동 분류)
       </p>
       <label class="form-label">대영역 (필수)</label>
       <div class="chip-group" id="bulkGroupChips">
@@ -1831,51 +1831,74 @@
     return { group: grp, sub, type };
   }
 
+  function splitQA(text) {
+    if (text.includes('//')) {
+      const idx = text.indexOf('//');
+      return { q: text.slice(0, idx).trim(), a: text.slice(idx + 2).trim() };
+    }
+    if (text.includes('::')) {
+      const idx = text.indexOf('::');
+      return { q: text.slice(0, idx).trim(), a: text.slice(idx + 2).trim() };
+    }
+    if (text.includes('\t')) {
+      const idx = text.indexOf('\t');
+      return { q: text.slice(0, idx).trim(), a: text.slice(idx + 1).trim() };
+    }
+    return { q: text.trim(), a: '' };
+  }
+
   function parseBulkLines(raw) {
-    const lines = String(raw || '').split(/\r?\n/);
     const defaultGrp = bulkGroup;
     const defaultSub = document.getElementById('bulkSubInput').value.trim();
     let curGrp = defaultGrp;
     let curSub = defaultSub;
     let curType = defaultGrp === '지재법' ? '사례' : normType(bulkType);
     const parsed = [];
-    lines.forEach(ln => {
+
+    // 빈 줄 기준으로 블록 분리 (블록 안의 줄바꿈은 보존)
+    const allLines = String(raw || '').split(/\r?\n/);
+    const blocks = [];
+    let curBlock = [];
+    const flushBlock = () => {
+      if (curBlock.length) { blocks.push(curBlock); curBlock = []; }
+    };
+    allLines.forEach(ln => {
       const s = ln.trim();
-      if (!s) return;
-      // 대괄호 섹션 헤더 인식: [형사 / 형법 / 사례], [민법 / 선택], [공법 / 기록], [선택] 등
+      if (!s) { flushBlock(); return; }
+      // 대괄호 섹션 헤더는 앞뒤 블록과 자동 분리
       const hm = s.match(/^\[([^\[\]]{1,40})\]$/);
-      if (hm) {
-        const resolved = resolveSectionHeader(hm[1].trim());
-        if (resolved) {
-          if (resolved.typeOnly) {
-            curType = (curGrp === '지재법') ? '사례' : resolved.typeOnly;
-          } else {
-            curGrp = resolved.group;
-            curSub = resolved.sub;
-            if (resolved.type !== undefined) curType = resolved.type;
-            else if (curGrp === '지재법') curType = '사례';
+      if (hm && resolveSectionHeader(hm[1].trim())) {
+        flushBlock();
+        blocks.push([s]);
+        return;
+      }
+      curBlock.push(ln.replace(/\s+$/, ''));
+    });
+    flushBlock();
+
+    blocks.forEach(blk => {
+      if (blk.length === 1) {
+        const s = blk[0].trim();
+        const hm = s.match(/^\[([^\[\]]{1,40})\]$/);
+        if (hm) {
+          const resolved = resolveSectionHeader(hm[1].trim());
+          if (resolved) {
+            if (resolved.typeOnly) {
+              curType = (curGrp === '지재법') ? '사례' : resolved.typeOnly;
+            } else {
+              curGrp = resolved.group;
+              curSub = resolved.sub;
+              if (resolved.type !== undefined) curType = resolved.type;
+              else if (curGrp === '지재법') curType = '사례';
+            }
+            return;
           }
-          return;
         }
       }
-      let q = '', a = '';
-      if (s.includes('//')) {
-        const idx = s.indexOf('//');
-        q = s.slice(0, idx).trim();
-        a = s.slice(idx + 2).trim();
-      } else if (s.includes('::')) {
-        const idx = s.indexOf('::');
-        q = s.slice(0, idx).trim();
-        a = s.slice(idx + 2).trim();
-      } else if (s.includes('\t')) {
-        const idx = s.indexOf('\t');
-        q = s.slice(0, idx).trim();
-        a = s.slice(idx + 1).trim();
-      } else {
-        q = s;
-        a = '';
-      }
-      if (q) parsed.push({ group: curGrp, sub: curSub, type: curType, q, a });
+      // 빈 줄로 구분된 단일 블록 → 전체를 1문제로 인식 (여러 줄 문제/답안 자동 지원)
+      const joined = blk.join('\n').trim();
+      const qa = splitQA(joined);
+      if (qa.q) parsed.push({ group: curGrp, sub: curSub, type: curType, q: qa.q, a: qa.a });
     });
     return parsed;
   }
@@ -1909,7 +1932,7 @@
     // 입력한 순서 그대로 위에서부터 보이도록 역순으로 unshift
     for (let i = arr.length - 1; i >= 0; i--) {
       const row = arr[i];
-      const hl = (s) => escapeHtml(s).replace(/==([^=\r\n]+?)==/g, '<mark class="hl">$1</mark>');
+      const hl = (s) => escapeHtml(s).replace(/==([^=\r\n]+?)==/g, '<mark class="hl">$1</mark>').replace(/\r?\n/g, '<br>');
       const memoHtml = hl(row.a);
       touchedGroups.add(row.group);
       items.unshift({
