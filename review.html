@@ -1316,6 +1316,10 @@
     renderModalTypeChips();
   }
   function selectModalGroup(grp) {
+    if (modalGroup !== grp) {
+      const subEl = document.getElementById('itemSubInput');
+      if (subEl) subEl.value = '';
+    }
     modalGroup = grp;
     document.querySelectorAll('#modalGroupChips [data-g]').forEach(b => b.classList.toggle('active', b.getAttribute('data-g') === grp));
     const chips = document.getElementById('modalSubChips');
@@ -1682,6 +1686,10 @@
     updateBulkPreview();
   }
   function selectBulkGroup(grp) {
+    if (bulkGroup !== grp) {
+      const subEl = document.getElementById('bulkSubInput');
+      if (subEl) subEl.value = '';
+    }
     bulkGroup = grp;
     document.querySelectorAll('#bulkGroupChips [data-bg]').forEach(b => b.classList.toggle('active', b.getAttribute('data-bg') === grp));
     const chips = document.getElementById('bulkSubChips');
