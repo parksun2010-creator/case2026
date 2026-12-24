@@ -596,6 +596,7 @@
     <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
     <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 숨기기</button>
     <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
+    <button class="btn btn-danger" onclick="deleteCurrentScope()" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
     <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
@@ -1402,13 +1403,68 @@
 
   function deleteItem(id, ev) {
     if (ev) ev.stopPropagation();
+    const target = items.find(x => x.id === id);
     if (!confirm('이 복습 항목을 삭제할까요?')) return;
     items = items.filter(x => x.id !== id);
     openCardIds.delete(id);
-    saveItems();
+    if (target && target.group) dirtyGroups.add(target.group);
+    saveItems(true, target ? target.group : null);
     renderSubBar();
     renderAll();
     showToast('🗑️ 항목이 삭제되었습니다.');
+  }
+
+  function deleteCurrentScope() {
+    const q = (document.getElementById('searchInput').value || '').toLowerCase();
+    const targets = items.filter(it => {
+      if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
+      if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
+        const s = (it.sub || '').trim();
+        if (currentSub === '__NONE__' ? s !== '' : s !== currentSub) return false;
+      }
+      if (currentType !== 'ALL') {
+        const tp = normType(it.type);
+        if (currentType === '__NONE__' ? tp !== '' : tp !== currentType) return false;
+      }
+      const st = normStatus(it.status);
+      if (statusFilter === '1' && st !== 1) return false;
+      if (statusFilter === '4' && st !== 4) return false;
+      if (statusFilter === '2' && st !== 2) return false;
+      if (statusFilter === '3' && st !== 3) return false;
+      if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      if (q) {
+        const blob = `${it.group} ${it.sub || ''} ${it.type || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
+        if (!blob.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!targets.length) {
+      showToast('삭제할 항목이 없습니다.');
+      return;
+    }
+    const scopeParts = [];
+    scopeParts.push(currentGroup === 'ALL' ? '전체 대영역' : currentGroup);
+    if (currentGroup !== 'ALL' && currentSub !== 'ALL') scopeParts.push(currentSub === '__NONE__' ? '(세부 미지정)' : currentSub);
+    if (currentType !== 'ALL') scopeParts.push(currentType === '__NONE__' ? '(유형 미지정)' : currentType);
+    const stNames = { '1': '학습', '4': '완료', '2': '헷갈림', '3': '미암기', '23': '헷갈림+미암기' };
+    if (statusFilter !== 'ALL' && stNames[statusFilter]) scopeParts.push(stNames[statusFilter]);
+    if (q) scopeParts.push(`검색: "${q}"`);
+    const scopeLabel = scopeParts.join(' · ');
+
+    if (!confirm(`정말 아래 영역의 항목을 모두 삭제할까요?\n\n범위: ${scopeLabel}\n삭제 건수: 총 ${targets.length}건\n\n※ 되돌릴 수 없으며 동기화에도 반영됩니다.`)) return;
+    if (currentGroup === 'ALL' && currentType === 'ALL' && statusFilter === 'ALL' && !q) {
+      if (!confirm(`⚠️ [최종 확인]\n전체 복습하기 데이터 ${targets.length}건이 모두 삭제됩니다.\n정말 진행하시겠습니까?`)) return;
+    }
+
+    const delIds = new Set(targets.map(x => x.id));
+    const touchedGroups = new Set();
+    targets.forEach(x => { if (x.group) touchedGroups.add(x.group); openCardIds.delete(x.id); missionDoneIds.delete(x.id); });
+    items = items.filter(x => !delIds.has(x.id));
+    touchedGroups.forEach(g => dirtyGroups.add(g));
+    saveItems(true);
+    renderSubBar();
+    renderAll();
+    showToast(`🗑️ ${scopeLabel} (${targets.length}건) 삭제 완료!`);
   }
 
   // ===== 형광펜 (PC 드래그 + 모바일 즉시 터치 펜 + 1-Tap 지우기 + 취소) =====
