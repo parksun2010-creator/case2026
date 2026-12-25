@@ -410,18 +410,21 @@
   }
   .card-header-top {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .card-header-top > .status-row {
+    align-self: flex-end;
   }
   .card-title-wrap {
     font-weight: 700;
     font-size: 1.03em;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px;
-    flex: 1;
+    display: block;
+    width: 100%;
+    text-align: justify;
+    word-break: normal;
+    overflow-wrap: break-word;
   }
   .card-issue-preview {
     font-size: 0.88em;
