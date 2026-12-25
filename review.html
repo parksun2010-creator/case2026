@@ -836,7 +836,7 @@
   const dirtyGroups = new Set();
   const idbDirtyGroups = new Set();
   const IDB_GRP_PREFIX = 'rev_grp_';
-  const GIST_CHUNK_BYTES = 3 * 1024 * 1024; // 3MB 단위 자동 분할
+  const GIST_CHUNK_BYTES = 900 * 1024; // 900KB 단위 자동 분할 (GitHub Gist 1MB 잘림 방지)
   const remotePartFilesByGroup = {}; // { '민사': ['review_civil_v1.json', 'review_civil_v1_p2.json'] }
   let localSaveTimer = null;
   let searchTimer = null;
@@ -2256,7 +2256,8 @@
       const seenIds = new Set();
       let maxRemoteTs = 0;
 
-      Object.keys(GROUP_SYNC_FILES).forEach(g => {
+      let parseErrors = 0;
+      for (const g of Object.keys(GROUP_SYNC_FILES)) {
         const base = GROUP_SYNC_FILES[g];
         const stem = base.replace(/\.json$/i, '');
         const partRegex = new RegExp('^' + stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:_p(\\d+))?\\.json$', 'i');
@@ -2265,35 +2266,52 @@
           return Number((ma && ma[1]) || 1) - Number((mb && mb[1]) || 1);
         });
         if (matched.length) remotePartFilesByGroup[g] = matched;
-        matched.forEach(fn => {
+        for (const fn of matched) {
           const f = files[fn];
-          if (f && f.content) {
+          if (!f) continue;
+          let rawText = f.content || '';
+          if ((f.truncated || !rawText) && f.raw_url) {
+            const rawRes = await fetch(f.raw_url + (f.raw_url.includes('?') ? '&' : '?') + 't=' + Date.now());
+            if (!rawRes.ok) throw new Error(`대용량 파일(${fn}) 다운로드 실패: ${rawRes.status}`);
+            rawText = await rawRes.text();
+          }
+          if (rawText) {
             hasNewSplit = true;
             try {
-              const rem = JSON.parse(f.content);
+              const rem = JSON.parse(rawText);
               if (Array.isArray(rem.items)) {
                 rem.items.forEach(it => {
                   if (it && it.id && !seenIds.has(it.id)) { seenIds.add(it.id); merged.push(it); }
                 });
               }
               maxRemoteTs = Math.max(maxRemoteTs, Number(rem.updatedAt || 0));
-            } catch (e) {}
+            } catch (e) { parseErrors++; console.warn('Gist parse error:', fn, e); }
           }
-        });
-      });
+        }
+      }
 
       // 구버전 단일 파일(review_items_sync_v1.json) 호환 마이그레이션
       if (!hasNewSplit) {
         const oldF = files[REVIEW_SYNC_FILENAME];
-        if (oldF && oldF.content) {
-          const rem = JSON.parse(oldF.content);
-          if (Array.isArray(rem.items)) {
-            rem.items.forEach(it => {
-              if (it && it.id && !seenIds.has(it.id)) { seenIds.add(it.id); merged.push(it); }
-            });
+        if (oldF) {
+          let rawOld = oldF.content || '';
+          if ((oldF.truncated || !rawOld) && oldF.raw_url) {
+            const rawRes = await fetch(oldF.raw_url + (oldF.raw_url.includes('?') ? '&' : '?') + 't=' + Date.now());
+            if (rawRes.ok) rawOld = await rawRes.text();
           }
-          maxRemoteTs = Number(rem.updatedAt || 0);
+          if (rawOld) {
+            const rem = JSON.parse(rawOld);
+            if (Array.isArray(rem.items)) {
+              rem.items.forEach(it => {
+                if (it && it.id && !seenIds.has(it.id)) { seenIds.add(it.id); merged.push(it); }
+              });
+            }
+            maxRemoteTs = Number(rem.updatedAt || 0);
+          }
         }
+      }
+      if (parseErrors > 0) {
+        throw new Error(`동기화 파일 ${parseErrors}개 파싱 실패 (PC에서 한 번 수동 동기화해 주세요)`);
       }
 
       if (!merged.length && !hasNewSplit && !files[REVIEW_SYNC_FILENAME]) {
