@@ -101,7 +101,68 @@
     });
     return `📘 ${learn} · 🏆 ${master} · 🔺 ${conf} · ❌ ${miss}`;
   }
-  function refreshStats() {
+  const REV_IDB_NAME = 'std_review_db_v1';
+  const REV_IDB_STORE = 'kv';
+  const REV_GROUPS = { '형사': 'review_crim_v1.json', '민사': 'review_civil_v1.json', '공법': 'review_pub_v1.json', '지재법': 'review_ip_v1.json' };
+  function openRevIDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error('No IDB')); return; }
+      const req = indexedDB.open(REV_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(REV_IDB_STORE)) db.createObjectStore(REV_IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function revIdbGet(key) {
+    try {
+      const db = await openRevIDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(REV_IDB_STORE, 'readonly');
+        const req = tx.objectStore(REV_IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(undefined);
+      });
+    } catch (e) { return undefined; }
+  }
+  async function revIdbSet(key, val) {
+    try {
+      const db = await openRevIDB();
+      await new Promise((resolve) => {
+        const tx = db.transaction(REV_IDB_STORE, 'readwrite');
+        tx.objectStore(REV_IDB_STORE).put(val, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (e) {}
+  }
+  function renderRevStatsFrom(revItems) {
+    document.querySelectorAll('.rev-stat').forEach(el => {
+      const g = el.getAttribute('data-grp');
+      const arr = (g === 'ALL') ? revItems : revItems.filter(x => x.group === g);
+      let l = 0, m = 0, c = 0, x = 0;
+      arr.forEach(it => { const s = Number(it.status || 1); if (s === 4) m++; else if (s === 2) c++; else if (s === 3) x++; else l++; });
+      el.textContent = `총 ${arr.length}건 | 📘 ${l} · 🏆 ${m} · 🔺 ${c} · ❌ ${x}`;
+    });
+  }
+  async function loadRevItemsForHub() {
+    let hasSplit = false;
+    const all = [];
+    for (const g of Object.keys(REV_GROUPS)) {
+      const arr = await revIdbGet('rev_grp_' + g);
+      if (Array.isArray(arr)) { hasSplit = true; all.push(...arr); }
+    }
+    if (hasSplit) return all;
+    const oldIdb = await revIdbGet('std_review_items_v1');
+    if (Array.isArray(oldIdb) && oldIdb.length > 0) return oldIdb;
+    try {
+      const ls = JSON.parse(localStorage.getItem('std_review_items_v1') || '[]');
+      return Array.isArray(ls) ? ls : [];
+    } catch (e) { return []; }
+  }
+  async function refreshStats() {
     let st = {};
     try { st = JSON.parse(localStorage.getItem('std_case_status_v3') || '{}'); } catch (e) {}
     document.querySelectorAll('.hub-group-stat').forEach(el => {
@@ -112,15 +173,8 @@
       const subj = el.getAttribute('data-subj');
       el.textContent = calcStatsFor(st, ['case_' + subj + '_']);
     });
-    let revItems = [];
-    try { revItems = JSON.parse(localStorage.getItem('std_review_items_v1') || '[]'); if (!Array.isArray(revItems)) revItems = []; } catch (e) { revItems = []; }
-    document.querySelectorAll('.rev-stat').forEach(el => {
-      const g = el.getAttribute('data-grp');
-      const arr = (g === 'ALL') ? revItems : revItems.filter(x => x.group === g);
-      let l = 0, m = 0, c = 0, x = 0;
-      arr.forEach(it => { const s = Number(it.status || 0); if (s === 1) l++; else if (s === 4) m++; else if (s === 2) c++; else if (s === 3) x++; });
-      el.textContent = `총 ${arr.length}건 | 📘 ${l} · 🏆 ${m} · 🔺 ${c} · ❌ ${x}`;
-    });
+    const revItems = await loadRevItemsForHub();
+    renderRevStatsFrom(revItems);
     const t = localStorage.getItem(SYNC_TOKEN_KEY) || '';
     const g = localStorage.getItem(SYNC_GIST_KEY) || '';
     document.getElementById('syncBtn').textContent = (t && g) ? '☁️ 동기화됨' : '☁️ 동기화 설정';
@@ -179,39 +233,70 @@
             localStorage.setItem('std_case_updated_at', String(remoteTs || Date.now()));
           }
         }
-        const revFiles = ['review_crim_v1.json', 'review_civil_v1.json', 'review_pub_v1.json', 'review_ip_v1.json'];
+        const allFiles = d.files || {};
         let hasSplit = false, rMerged = [], rRemoteTs = 0;
-        revFiles.forEach(fn => {
-          const sf = d.files && d.files[fn];
-          if (sf && sf.content) {
-            hasSplit = true;
-            try {
-              const sr = JSON.parse(sf.content);
-              if (Array.isArray(sr.items)) rMerged.push(...sr.items);
-              rRemoteTs = Math.max(rRemoteTs, Number(sr.updatedAt || 0));
-            } catch (e) {}
+        const seenIds = new Set();
+        for (const grp of Object.keys(REV_GROUPS)) {
+          const base = REV_GROUPS[grp];
+          const stem = base.replace(/\.json$/i, '');
+          const partRegex = new RegExp('^' + stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:_p(\\d+))?\\.json$', 'i');
+          const matched = Object.keys(allFiles).filter(fn => partRegex.test(fn)).sort((a, b) => {
+            const ma = a.match(partRegex); const mb = b.match(partRegex);
+            return Number((ma && ma[1]) || 1) - Number((mb && mb[1]) || 1);
+          });
+          for (const fn of matched) {
+            const sf = allFiles[fn];
+            if (!sf) continue;
+            let rawText = sf.content || '';
+            if ((sf.truncated || !rawText) && sf.raw_url) {
+              const rawRes = await fetch(sf.raw_url + (sf.raw_url.includes('?') ? '&' : '?') + 't=' + Date.now());
+              if (rawRes.ok) rawText = await rawRes.text();
+            }
+            if (rawText) {
+              hasSplit = true;
+              try {
+                const sr = JSON.parse(rawText);
+                if (Array.isArray(sr.items)) {
+                  sr.items.forEach(it => {
+                    if (it && it.id && !seenIds.has(it.id)) { seenIds.add(it.id); rMerged.push(it); }
+                  });
+                }
+                rRemoteTs = Math.max(rRemoteTs, Number(sr.updatedAt || 0));
+              } catch (e) {}
+            }
           }
-        });
+        }
         if (!hasSplit) {
-          const rf = d.files && d.files['review_items_sync_v1.json'];
-          if (rf && rf.content) {
-            const rrem = JSON.parse(rf.content);
-            if (Array.isArray(rrem.items)) rMerged = rrem.items;
-            rRemoteTs = Number(rrem.updatedAt || 0);
+          const rf = allFiles['review_items_sync_v1.json'];
+          if (rf) {
+            let rawOld = rf.content || '';
+            if ((rf.truncated || !rawOld) && rf.raw_url) {
+              const rawRes = await fetch(rf.raw_url + (rf.raw_url.includes('?') ? '&' : '?') + 't=' + Date.now());
+              if (rawRes.ok) rawOld = await rawRes.text();
+            }
+            if (rawOld) {
+              const rrem = JSON.parse(rawOld);
+              if (Array.isArray(rrem.items)) {
+                rrem.items.forEach(it => {
+                  if (it && it.id && !seenIds.has(it.id)) { seenIds.add(it.id); rMerged.push(it); }
+                });
+              }
+              rRemoteTs = Number(rrem.updatedAt || 0);
+            }
           }
         }
         if (hasSplit || rMerged.length > 0) {
           const rLocalTs = Number(localStorage.getItem('std_review_updated_at') || 0);
-          if (rRemoteTs >= rLocalTs) {
-            try {
-              localStorage.setItem('std_review_items_v1', JSON.stringify(rMerged));
-              localStorage.setItem('std_review_updated_at', String(rRemoteTs || Date.now()));
-            } catch (e) {
-              try {
-                const slim = rMerged.map(x => ({ id: x.id, group: x.group, sub: x.sub, status: x.status }));
-                localStorage.setItem('std_review_items_v1', JSON.stringify(slim));
-              } catch (e2) {}
+          if (rRemoteTs > rLocalTs || rLocalTs === 0) {
+            for (const grp of Object.keys(REV_GROUPS)) {
+              await revIdbSet('rev_grp_' + grp, rMerged.filter(x => x.group === grp));
             }
+            await revIdbSet('std_review_updated_at', rRemoteTs || Date.now());
+            try {
+              localStorage.setItem('std_review_updated_at', String(rRemoteTs || Date.now()));
+              const slim = rMerged.map(x => ({ id: x.id, group: x.group, sub: x.sub, type: x.type || '', status: x.status }));
+              localStorage.setItem('std_review_items_v1', JSON.stringify(slim));
+            } catch (e) {}
           }
         }
       }

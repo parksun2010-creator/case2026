@@ -856,7 +856,7 @@
     if (!localSaveTimer && !idbDirtyGroups.size) return;
     clearTimeout(localSaveTimer);
     localSaveTimer = null;
-    const now = lastSavedTs || Date.now();
+    const now = lastSavedTs || Number(localStorage.getItem(REVIEW_UPDATED_KEY) || 0);
     // 1순위: IndexedDB 대영역별 분리 저장 (변경된 대영역만 기록 → 1만 건 이상도 0.01초대)
     const groupsToWrite = idbDirtyGroups.size ? Array.from(idbDirtyGroups) : Object.keys(GROUP_SYNC_FILES);
     idbDirtyGroups.clear();
@@ -2456,7 +2456,7 @@
       }
       if (items.length > 0) {
         Object.keys(GROUP_SYNC_FILES).forEach(g => idbDirtyGroups.add(g));
-        flushLocalSave();
+        await flushLocalSave();
       }
     }
     const params = new URLSearchParams(location.search);
