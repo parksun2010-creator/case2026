@@ -561,7 +561,7 @@
   .chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
 </style>
 </head>
-<body>
+<body class="hide-toc-memo">
   <header class="top-bar" id="topBar">
     <div class="top-title">📝 내 학습 복습하기</div>
     <div class="top-controls">
@@ -610,7 +610,7 @@
     <button class="btn" id="weakSortBtn" onclick="toggleWeakSort()">🔥 취약순</button>
     <button class="btn" onclick="resetOrder()">↺ 원순서</button>
     <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
-    <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 숨기기</button>
+    <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 보이기</button>
     <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
     <button class="btn btn-danger" onclick="deleteCurrentScope()" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
     <button class="btn" id="undoDeleteBtn" onclick="undoLastDelete()" disabled style="opacity:0.45;" title="직전 삭제 내역 복구">↩️ 삭제 취소</button>
