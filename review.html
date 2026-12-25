@@ -1933,7 +1933,7 @@
     for (let i = arr.length - 1; i >= 0; i--) {
       const row = arr[i];
       const hl = (s) => escapeHtml(s).replace(/==([^=\r\n]+?)==/g, '<mark class="hl">$1</mark>').replace(/\r?\n/g, '<br>');
-      const memoHtml = hl(row.a);
+      const memoHtml = hl(row.a).replace('<br>', '<br><br>');
       touchedGroups.add(row.group);
       items.unshift({
         id: 'rev_' + now + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
