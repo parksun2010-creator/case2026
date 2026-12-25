@@ -622,7 +622,7 @@
   <div class="container">
     <details class="toc-section" id="tocSection" open>
       <summary>📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</summary>
-      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b>(또는 <b>J/K</b>) 이동 · <b>Space</b> 답안 토글 · <b>1</b>(O) ⭕ · <b>2</b>(T) 🔺 · <b>3</b>(X) ❌</div>
+      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 수정(<b>Esc</b> 종료) · <b>5</b> 형광펜 · <b>0</b> 형광펜 취소</div>
       <ul class="toc-list" id="tocList"></ul>
       <div id="tocMoreWrap" style="display:none;margin-top:10px;gap:8px;justify-content:center;flex-wrap:wrap;"></div>
     </details>
@@ -2350,10 +2350,19 @@
   document.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable)) return;
+    const isTyping = (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable));
+    if (ev.key === 'Escape' && editMode) {
+      if (isTyping && ev.target.blur) ev.target.blur();
+      toggleEditMode();
+      return;
+    }
+    if (isTyping) return;
     if (document.querySelector('.modal-backdrop.show')) return;
     const k = ev.key;
     const kl = k.toLowerCase();
+    if (k === '4') { ev.preventDefault(); toggleEditMode(); return; }
+    if (k === '5') { ev.preventDefault(); toggleHighlightMode(); return; }
+    if (k === '0') { ev.preventDefault(); undoLastHighlight(); return; }
     const list = getTocItems();
     if (!list.length) return;
 
