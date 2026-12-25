@@ -210,8 +210,24 @@
     z-index: 1000;
     box-shadow: 0 4px 12px rgba(0,0,0,0.25);
     display: none;
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100vw - 24px);
+    white-space: nowrap;
   }
-  .toast-msg.show { display: block; }
+  .toast-msg.show { display: inline-flex; }
+  .toast-undo-btn {
+    background: #38bdf8;
+    color: #0f172a;
+    border: none;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 0.9em;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .toast-undo-btn:hover { background: #7dd3fc; }
   details.toc-section {
     background: var(--card-bg);
     border: 1px solid var(--border-color);
@@ -835,23 +851,23 @@
     bulkPreviewTimer = setTimeout(() => updateBulkPreview(), 200);
   }
 
-  function flushLocalSave() {
+  async function flushLocalSave() {
     if (!localSaveTimer && !idbDirtyGroups.size) return;
     clearTimeout(localSaveTimer);
     localSaveTimer = null;
     const now = lastSavedTs || Date.now();
     // 1순위: IndexedDB 대영역별 분리 저장 (변경된 대영역만 기록 → 1만 건 이상도 0.01초대)
     const groupsToWrite = idbDirtyGroups.size ? Array.from(idbDirtyGroups) : Object.keys(GROUP_SYNC_FILES);
-    groupsToWrite.forEach(g => {
-      const gItems = items.filter(x => x.group === g);
-      idbSet(IDB_GRP_PREFIX + g, gItems);
-    });
     idbDirtyGroups.clear();
-    idbSet(REVIEW_UPDATED_KEY, now);
-    // 2순위: localStorage 호환 캐시 (허브 통계용 경량화 — 1만 건이어도 버벅임/용량초과 0%)
+    const writes = groupsToWrite.map(g => {
+      const gItems = items.filter(x => x.group === g);
+      return idbSet(IDB_GRP_PREFIX + g, gItems);
+    });
+    writes.push(idbSet(REVIEW_UPDATED_KEY, now));
+    // 2순위: localStorage 호환 캐시 (타임스탬프는 즉시 동기 기록해 새로고침 시 구버전 덮어쓰기 방지)
     try {
-      const slim = items.map(x => ({ id: x.id, group: x.group, sub: x.sub, type: x.type || '', status: x.status }));
       localStorage.setItem(REVIEW_UPDATED_KEY, String(now));
+      const slim = items.map(x => ({ id: x.id, group: x.group, sub: x.sub, type: x.type || '', status: x.status }));
       if (items.length <= 1500) {
         const raw = JSON.stringify(items);
         if (raw.length < 1500000) localStorage.setItem(REVIEW_STORAGE_KEY, raw);
@@ -860,10 +876,12 @@
         localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(slim));
       }
     } catch (e) {}
+    await Promise.all(writes);
   }
 
   function saveItems(push = true, changedGroup = null) {
     lastSavedTs = Date.now();
+    try { localStorage.setItem(REVIEW_UPDATED_KEY, String(lastSavedTs)); } catch (e) {}
     if (changedGroup && GROUP_SYNC_FILES[changedGroup]) {
       dirtyGroups.add(changedGroup);
       idbDirtyGroups.add(changedGroup);
@@ -871,7 +889,22 @@
       Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
     }
     clearTimeout(localSaveTimer);
-    localSaveTimer = setTimeout(flushLocalSave, 350);
+    localSaveTimer = setTimeout(() => { flushLocalSave(); }, 350);
+    if (push) scheduleCloudPush();
+  }
+
+  async function saveItemsNow(push = true, changedGroup = null) {
+    lastSavedTs = Date.now();
+    try { localStorage.setItem(REVIEW_UPDATED_KEY, String(lastSavedTs)); } catch (e) {}
+    if (changedGroup && GROUP_SYNC_FILES[changedGroup]) {
+      dirtyGroups.add(changedGroup);
+      idbDirtyGroups.add(changedGroup);
+    } else {
+      Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+    }
+    clearTimeout(localSaveTimer);
+    localSaveTimer = null;
+    await flushLocalSave();
     if (push) scheduleCloudPush();
   }
 
@@ -880,13 +913,47 @@
     if (document.visibilityState === 'hidden') flushLocalSave();
   });
 
-  function showToast(text) {
+  let lastDeletedSnapshot = null;
+
+  function showToast(text, duration = 2200) {
     const t = document.getElementById('toastMsg');
     if (!t) return;
     t.textContent = text;
     t.classList.add('show');
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+    t._timer = setTimeout(() => t.classList.remove('show'), duration);
+  }
+
+  function showUndoToast(text, duration = 6000) {
+    const t = document.getElementById('toastMsg');
+    if (!t) return;
+    t.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(text)}</span><button type="button" class="toast-undo-btn" onclick="undoLastDelete()">↩️ 되돌리기</button>`;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => { t.classList.remove('show'); }, duration);
+  }
+
+  function undoLastDelete() {
+    if (!lastDeletedSnapshot || !lastDeletedSnapshot.entries.length) {
+      showToast('되돌릴 삭제 내역이 없습니다.');
+      return;
+    }
+    const snap = lastDeletedSnapshot;
+    lastDeletedSnapshot = null;
+    const existingIds = new Set(items.map(x => x.id));
+    const touchedGroups = new Set();
+    snap.entries.forEach(({ idx, item }) => {
+      if (!item || existingIds.has(item.id)) return;
+      const pos = Math.max(0, Math.min(items.length, idx));
+      items.splice(pos, 0, item);
+      existingIds.add(item.id);
+      if (item.group) touchedGroups.add(item.group);
+    });
+    touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+    saveItemsNow(true);
+    renderSubBar();
+    renderAll();
+    showToast(`↩️ ${snap.entries.length}건 복구되었습니다!`);
   }
 
   function syncTopBarPadding() {
@@ -1480,15 +1547,18 @@
 
   function deleteItem(id, ev) {
     if (ev) ev.stopPropagation();
-    const target = items.find(x => x.id === id);
+    const idx = items.findIndex(x => x.id === id);
+    if (idx < 0) return;
+    const target = items[idx];
     if (!confirm('이 복습 항목을 삭제할까요?')) return;
-    items = items.filter(x => x.id !== id);
+    lastDeletedSnapshot = { entries: [{ idx, item: target }] };
+    items.splice(idx, 1);
     openCardIds.delete(id);
     if (target && target.group) dirtyGroups.add(target.group);
     saveItems(true, target ? target.group : null);
     renderSubBar();
     renderAll();
-    showToast('🗑️ 항목이 삭제되었습니다.');
+    showUndoToast('🗑️ 1건 삭제됨', 6000);
   }
 
   function deleteCurrentScope() {
@@ -1534,14 +1604,17 @@
     }
 
     const delIds = new Set(targets.map(x => x.id));
+    const entries = [];
+    items.forEach((it, idx) => { if (delIds.has(it.id)) entries.push({ idx, item: it }); });
+    lastDeletedSnapshot = { entries };
     const touchedGroups = new Set();
     targets.forEach(x => { if (x.group) touchedGroups.add(x.group); openCardIds.delete(x.id); missionDoneIds.delete(x.id); });
     items = items.filter(x => !delIds.has(x.id));
-    touchedGroups.forEach(g => dirtyGroups.add(g));
-    saveItems(true);
+    touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+    saveItemsNow(true);
     renderSubBar();
     renderAll();
-    showToast(`🗑️ ${scopeLabel} (${targets.length}건) 삭제 완료!`);
+    showUndoToast(`🗑️ ${scopeLabel} (${targets.length}건) 삭제됨`, 6000);
   }
 
   // ===== 형광펜 (PC 드래그 + 모바일 즉시 터치 펜 + 1-Tap 지우기 + 취소) =====
@@ -1919,7 +1992,9 @@
     msg.textContent = `📌 총 ${arr.length}건 인식 (${gSummary} | ${tSummary})`;
   }
 
-  function applyBulkAdd() {
+  let isBulkAdding = false;
+  async function applyBulkAdd() {
+    if (isBulkAdding) return;
     const raw = document.getElementById('bulkTextarea').value;
     const arr = parseBulkLines(raw);
     const msg = document.getElementById('bulkMsg');
@@ -1927,35 +2002,43 @@
       msg.textContent = '⚠️ 추가할 내용이 없습니다. 한 줄에 "문제 // 정답" 형식으로 입력하세요.';
       return;
     }
-    const now = Date.now();
-    const touchedGroups = new Set();
-    // 입력한 순서 그대로 위에서부터 보이도록 역순으로 unshift
-    for (let i = arr.length - 1; i >= 0; i--) {
-      const row = arr[i];
+    isBulkAdding = true;
+    msg.textContent = `⏳ ${arr.length}건 저장 중...`;
+    try {
+      const now = Date.now();
+      const touchedGroups = new Set();
+      // 입력한 순서 그대로 위에서부터 보이도록 역순으로 unshift
+      const newItems = new Array(arr.length);
       const hl = (s) => escapeHtml(s).replace(/==([^=\r\n]+?)==/g, '<mark class="hl">$1</mark>').replace(/\r?\n/g, '<br>');
-      const memoHtml = hl(row.a).replace('<br>', '<br><br>');
-      touchedGroups.add(row.group);
-      items.unshift({
-        id: 'rev_' + now + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
-        group: row.group,
-        sub: row.sub || '',
-        type: row.group === '지재법' ? '사례' : normType(row.type),
-        status: 1,
-        missCount: 0,
-        confCount: 0,
-        title: hl(row.q),
-        issue: '',
-        memo: memoHtml,
-        source: '',
-        body: memoHtml
-      });
+      for (let i = 0; i < arr.length; i++) {
+        const row = arr[i];
+        const memoHtml = hl(row.a).replace('<br>', '<br><br>');
+        touchedGroups.add(row.group);
+        newItems[i] = {
+          id: 'rev_' + now + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+          group: row.group,
+          sub: row.sub || '',
+          type: row.group === '지재법' ? '사례' : normType(row.type),
+          status: 1,
+          missCount: 0,
+          confCount: 0,
+          title: hl(row.q),
+          issue: '',
+          memo: memoHtml,
+          source: '',
+          body: memoHtml
+        };
+      }
+      items = newItems.concat(items);
+      touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+      await saveItemsNow(true);
+      closeBulkAddModal();
+      renderSubBar();
+      renderAll();
+      showToast(`✅ ${arr.length}건 추가 및 로컬 저장 완료!`);
+    } finally {
+      isBulkAdding = false;
     }
-    touchedGroups.forEach(g => dirtyGroups.add(g));
-    saveItems(true);
-    closeBulkAddModal();
-    renderSubBar();
-    renderAll();
-    showToast(`✅ ${arr.length}건을 한 번에 추가했습니다!`);
   }
 
   async function importDbSeed() {
@@ -2207,11 +2290,11 @@
       }
 
       const localTs = lastSavedTs || Number(localStorage.getItem(REVIEW_UPDATED_KEY) || 0);
-      if (manual || maxRemoteTs >= localTs) {
+      if (manual || maxRemoteTs > localTs) {
         items = merged;
         lastSavedTs = maxRemoteTs || Date.now();
         Object.keys(GROUP_SYNC_FILES).forEach(g => idbDirtyGroups.add(g));
-        flushLocalSave();
+        await flushLocalSave();
         renderSubBar();
         renderAll();
         if (manual && msg) msg.textContent = `✅ 최신 복습하기 기록(${items.length}건)을 불러왔습니다.`;
