@@ -631,7 +631,7 @@
   </div>
 
   <!-- 새 항목 추가/수정 모달 -->
-  <div class="modal-backdrop" id="itemModal" onclick="if(event.target===this) closeItemModal()">
+  <div class="modal-backdrop" id="itemModal" onmousedown="if(event.target===this) closeItemModal()">
     <div class="modal-box">
       <h3 id="itemModalTitle" style="margin-bottom:6px;">➕ 복습 항목 추가</h3>
       <label class="form-label">대영역 (필수)</label>
@@ -672,7 +672,7 @@
   </div>
 
   <!-- 일괄 추가 모달 (문제 // 정답) -->
-  <div class="modal-backdrop" id="bulkAddModal" onclick="if(event.target===this) closeBulkAddModal()">
+  <div class="modal-backdrop" id="bulkAddModal" onmousedown="if(event.target===this) closeBulkAddModal()">
     <div class="modal-box">
       <h3 style="margin-bottom:6px;">📥 일괄 추가 (문제 // 정답)</h3>
       <p style="font-size:0.83em;color:var(--muted-color);margin-bottom:8px;">
@@ -704,7 +704,7 @@
   </div>
 
   <!-- 백업 모달 -->
-  <div class="modal-backdrop" id="backupModal" onclick="if(event.target===this) closeBackupModal()">
+  <div class="modal-backdrop" id="backupModal" onmousedown="if(event.target===this) closeBackupModal()">
     <div class="modal-box">
       <h3 style="margin-bottom:6px;">💾 복습하기 기록 복사 / 붙여넣기</h3>
       <p style="font-size:0.84em;color:var(--muted-color);margin-bottom:6px;">
@@ -721,7 +721,7 @@
   </div>
 
   <!-- Gist 동기화 모달 (기존 Token / Gist ID 자동 공유, 별도 파일 review_items_sync_v1.json 사용) -->
-  <div class="modal-backdrop" id="syncModal" onclick="if(event.target===this) closeSyncModal()">
+  <div class="modal-backdrop" id="syncModal" onmousedown="if(event.target===this) closeSyncModal()">
     <div class="modal-box">
       <h3 style="margin-bottom:6px;">☁️ GitHub Gist 자동 동기화 (복습하기 전용 파일)</h3>
       <p style="font-size:0.84em;color:var(--muted-color);margin-bottom:10px;">
