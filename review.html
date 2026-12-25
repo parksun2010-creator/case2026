@@ -1022,6 +1022,41 @@
     renderAll();
   }
 
+  const FILTER_STORAGE_KEY = 'std_review_filter_v1';
+  function saveFilterState() {
+    try {
+      localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({
+        group: currentGroup,
+        sub: currentSub,
+        type: currentType,
+        status: statusFilter
+      }));
+    } catch (e) {}
+  }
+  function syncFilterButtonsUI() {
+    document.querySelectorAll('#groupBar [data-grp]').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-grp') === currentGroup);
+    });
+    const toggleBtn = (id, m) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', statusFilter === m); };
+    toggleBtn('filterAllBtn', 'ALL');
+    toggleBtn('filterLearnedBtn', '1');
+    toggleBtn('filterMasteredBtn', '4');
+    toggleBtn('filterConfusedBtn', '2');
+    toggleBtn('filterMissedBtn', '3');
+    toggleBtn('filterNeedBtn', '23');
+  }
+  function restoreFilterState() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) || 'null');
+      if (!saved || typeof saved !== 'object') return;
+      if (['ALL', '형사', '민사', '공법', '지재법'].includes(saved.group)) currentGroup = saved.group;
+      if (typeof saved.sub === 'string') currentSub = saved.sub;
+      if (['ALL', '사례', '기록', '선택', '__NONE__'].includes(saved.type)) currentType = saved.type;
+      if (['ALL', '1', '2', '3', '4', '23'].includes(saved.status)) statusFilter = saved.status;
+      if (currentGroup === '지재법' && (currentType === '기록' || currentType === '선택')) currentType = 'ALL';
+    } catch (e) {}
+  }
+
   function setGroup(grp) {
     currentGroup = grp;
     currentSub = 'ALL';
@@ -1030,6 +1065,7 @@
     document.querySelectorAll('#groupBar [data-grp]').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-grp') === grp);
     });
+    saveFilterState();
     renderSubBar();
     renderAll();
   }
@@ -1040,6 +1076,7 @@
     document.querySelectorAll('#subBar [data-sub]').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-sub') === sub);
     });
+    saveFilterState();
     renderAll();
   }
 
@@ -1049,6 +1086,7 @@
     document.querySelectorAll('#subBar [data-type]').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-type') === currentType);
     });
+    saveFilterState();
     renderAll();
   }
 
@@ -1102,6 +1140,7 @@
     toggleBtn('filterConfusedBtn', '2');
     toggleBtn('filterMissedBtn', '3');
     toggleBtn('filterNeedBtn', '23');
+    saveFilterState();
     renderAll();
   }
 
@@ -2469,8 +2508,17 @@
     }
     const params = new URLSearchParams(location.search);
     const g = params.get('group');
-    if (g && ['형사', '민사', '공법', '지재법'].includes(g)) setGroup(g);
-    else { renderSubBar(); renderAll(); }
+    if (g && ['형사', '민사', '공법', '지재법'].includes(g)) {
+      restoreFilterState();
+      if (currentGroup !== g) { currentGroup = g; currentSub = 'ALL'; }
+      if (g === '지재법' && (currentType === '기록' || currentType === '선택')) currentType = 'ALL';
+      saveFilterState();
+    } else {
+      restoreFilterState();
+    }
+    syncFilterButtonsUI();
+    renderSubBar();
+    renderAll();
     const { token, gistId } = getSyncConfig();
     if (token && gistId) cloudPull(false);
   });
