@@ -1931,8 +1931,10 @@
     showToast('↩️ 형광펜 작업을 되돌렸습니다.');
   }
 
+  let lastTouchEndTs = 0;
   document.addEventListener('mouseup', () => {
-    if (!hlMode || isTouchDevice) return;
+    if (!hlMode) return;
+    if (Date.now() - lastTouchEndTs < 400) return;
     setTimeout(() => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.rangeCount || !sel.toString().trim()) return;
@@ -1989,6 +1991,7 @@
   }, { passive: false });
 
   document.addEventListener('touchend', () => {
+    lastTouchEndTs = Date.now();
     if (!hlMode || !touchPen) return;
     const st = touchPen; touchPen = null;
     if (st.moved && st.liveRange && !st.liveRange.collapsed) {
