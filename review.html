@@ -1967,16 +1967,16 @@
     }
   });
 
-  // 형광펜(<mark>) 끝/시작에서 타이핑 시 형광펜이 번지지 않도록 커서를 바깥으로 탈출
+  // 형광펜(<mark>) 끝/시작에서 타이핑 시 형광펜이 번지지 않도록 커서를 바깥(​ 텍스트 노드)으로 탈출
   function escapeCaretFromMarkEdge() {
     const sel = window.getSelection();
     if (!sel || !sel.isCollapsed || !sel.rangeCount) return false;
     const range = sel.getRangeAt(0);
     const node = range.startContainer;
     const offset = range.startOffset;
-    const host = (node.nodeType === 1 ? node : node.parentElement);
-    if (!host || !host.closest('.memo-box, .toc-memo, .editable')) return false;
-    const mark = host.closest('mark.hl');
+    const hostEl = (node.nodeType === 1 ? node : node.parentElement);
+    if (!hostEl || !hostEl.closest('.memo-box, .toc-memo, .editable')) return false;
+    const mark = hostEl.closest('mark.hl');
     if (!mark || !mark.parentNode) return false;
 
     const isAtStart = (node.nodeType === 3)
@@ -1991,15 +1991,20 @@
     if (isAtEnd) {
       let after = mark.nextSibling;
       if (!after || after.nodeType !== 3) {
-        after = document.createTextNode('');
+        after = document.createTextNode('​');
         mark.parentNode.insertBefore(after, mark.nextSibling);
+      } else if (after.nodeValue.length === 0) {
+        after.nodeValue = '​';
       }
-      nr.setStart(after, 0);
+      const pos = after.nodeValue.startsWith('​') ? 1 : 0;
+      nr.setStart(after, pos);
     } else {
       let before = mark.previousSibling;
       if (!before || before.nodeType !== 3) {
-        before = document.createTextNode('');
+        before = document.createTextNode('​');
         mark.parentNode.insertBefore(before, mark);
+      } else if (before.nodeValue.length === 0) {
+        before.nodeValue = '​';
       }
       nr.setStart(before, before.nodeValue.length);
     }
@@ -2008,16 +2013,25 @@
     sel.addRange(nr);
     return true;
   }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (!ev.target || !ev.target.closest || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
+    const k = ev.key;
+    // 삭제·이동·기능키 제외, 실제 입력(한글 IME 'Process' 포함) 시점에만 탈출
+    if (k.length === 1 || k === 'Process' || k === 'Enter') {
+      escapeCaretFromMarkEdge();
+    }
+  }, true);
   document.addEventListener('compositionstart', (ev) => {
-    if (!ev.target || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
+    if (!ev.target || !ev.target.closest || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
     escapeCaretFromMarkEdge();
-  });
+  }, true);
   document.addEventListener('beforeinput', (ev) => {
     if (ev.inputType !== 'insertText' && ev.inputType !== 'insertParagraph') return;
-    if (!ev.target || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
+    if (!ev.target || !ev.target.closest || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
     if (ev.isComposing) return;
     escapeCaretFromMarkEdge();
-  });
+  }, true);
 
   // 붙여넣기: 서식 제거하되 형광펜(<mark>)만 유지
   function sanitizePaste(htmlStr) {
