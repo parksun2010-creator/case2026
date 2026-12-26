@@ -640,9 +640,9 @@
   <div class="floating-bar" id="floatingBar">
     <button class="btn" tabindex="-1" onclick="document.getElementById('floatingBar').classList.toggle('collapsed')" title="도구 접기/펴기">⚙️</button>
     <button class="btn fl-item" tabindex="-1" onclick="goToToc(lastOpenedId, event)">⬆️ 목차</button>
-    <button class="btn btn-hl fl-item" tabindex="-1" id="hlModeBtn" onclick="toggleHighlightMode()">🖍️ 형광펜</button>
     <button class="btn fl-item" tabindex="-1" onclick="undoLastHighlight()">↩️ 취소</button>
     <button class="btn btn-edit fl-item" tabindex="-1" id="editModeBtn" onclick="toggleEditMode()">✏️ 수정</button>
+    <button class="btn btn-hl fl-item" tabindex="-1" id="hlModeBtn" onclick="toggleHighlightMode()">🖍️ 형광펜</button>
   </div>
   <div class="sync-err-banner" id="syncErrorBanner">
     <span id="syncErrorText">⚠️ 동기화 오류가 발생했습니다.</span>
@@ -1270,8 +1270,8 @@
   }
   function weakBadgeItem(it) {
     const o = Number(it.okCount || 0), m = Number(it.missCount || 0), c = Number(it.confCount || 0);
-    if (o + m + c === 0) return '';
-    return `<span class="weak-badge" title="클릭하여 횟수 수정 (⭕${o} · 🔺${c} · ❌${m})" onclick="openEditModal('${it.id}', event)">❌${m} 🔺${c}${o > 0 ? ' ⭕' + o : ''}</span>`;
+    if (m + c === 0) return '';
+    return `<span class="weak-badge" title="클릭하여 횟수 수정 (⭕${o} · 🔺${c} · ❌${m})" onclick="openEditModal('${it.id}', event)">❌${m} 🔺${c}</span>`;
   }
   function toggleWeakSort() {
     weakSort = !weakSort;
