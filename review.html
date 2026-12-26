@@ -120,15 +120,16 @@
     user-select: none;
     -webkit-touch-callout: none;
   }
-  body.hl-mode .toc-item a,
-  body.hl-mode .toc-item a *,
+  body.hl-mode .toc-title-link,
+  body.hl-mode .toc-title-link *,
   body.hl-mode .editable,
   body.hl-mode .memo-box,
   body.hl-mode .toc-memo {
     cursor: text !important;
-    -webkit-user-drag: none;
+    user-select: text !important;
+    -webkit-user-select: text !important;
   }
-  body.edit-mode .toc-item a { cursor: text !important; -webkit-user-drag: none; }
+  body.edit-mode .toc-title-link { cursor: text !important; }
   .search-box {
     padding: 10px 16px;
     background: var(--card-bg);
@@ -326,13 +327,14 @@
     padding-left: 6px;
   }
   .toc-link-wrap { width: 100%; min-width: 0; }
-  .toc-item a {
+  .toc-title-link {
     color: var(--text-color);
     text-decoration: none;
     display: block;
     font-weight: 700;
+    cursor: pointer;
   }
-  .toc-item a:hover { color: var(--accent-color); }
+  .toc-title-link:hover { color: var(--accent-color); }
   .toc-badge {
     display: inline-block;
     font-size: 0.78em;
@@ -1505,9 +1507,9 @@
       return `
         <li class="toc-item ${stCls}" data-id="${it.id}">
           <div class="toc-link-wrap">
-            <a href="#${it.id}" draggable="false" class="editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
+            <div class="toc-title-link editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
               <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${it.title}${weakBadgeItem(it)}
-            </a>
+            </div>
             ${issueHtml}
             <div class="toc-memo" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
           </div>
@@ -1571,7 +1573,7 @@
         if (!it) return;
         let val = el.innerHTML;
         if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
-        if (field === 'title' && el.tagName === 'A') {
+        if (field === 'title' && el.classList.contains('toc-title-link')) {
           const clone = el.cloneNode(true);
           const b = clone.querySelector('.toc-badge'); if (b) b.remove();
           const tb = clone.querySelector('.type-badge'); if (tb) tb.remove();
@@ -1594,7 +1596,7 @@
           const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
           document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(other => {
             if (other !== el) {
-              if (other.tagName === 'A') other.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
+              if (other.classList.contains('toc-title-link')) other.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
               else other.innerHTML = val;
             }
           });
@@ -1839,7 +1841,7 @@
     p.removeChild(mark);
   }
   function extractCleanFieldHtml(host, field) {
-    if (field === 'title' && host.tagName === 'A') {
+    if (field === 'title' && host.classList.contains('toc-title-link')) {
       const clone = host.cloneNode(true);
       clone.querySelectorAll('.toc-badge, .type-badge, .weak-badge').forEach(b => b.remove());
       return clone.innerHTML.replace(/\u200B/g, '');
@@ -1916,7 +1918,7 @@
       const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
       document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(o => {
         if (o !== host) {
-          if (o.tagName === 'A') o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
+          if (o.classList.contains('toc-title-link')) o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
           else o.innerHTML = val;
         }
       });
@@ -2024,7 +2026,7 @@
           const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
           document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(o => {
             if (o !== st.host) {
-              if (o.tagName === 'A') o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
+              if (o.classList.contains('toc-title-link')) o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
               else o.innerHTML = val;
             }
           });
