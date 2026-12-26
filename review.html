@@ -1819,10 +1819,13 @@
     btn.classList.toggle('active', hlMode);
     document.body.classList.toggle('hl-mode', hlMode);
     btn.blur();
-    if (isTouchDevice) document.body.classList.toggle('hl-touch-active', hlMode);
+    if (!hlMode) document.body.classList.remove('hl-touch-active');
     if (hlMode && editMode) toggleEditMode();
-    if (hlMode && isTouchDevice) showToast('🖍️ 펜 모드 ON: 꾹 누르지 말고 손가락으로 쓱 그으세요!');
+    if (hlMode) showToast('🖍️ 형광펜 ON: 드래그/터치로 칠하고, 다시 칠하거나 탭하면 지워집니다!');
   }
+  document.addEventListener('mousedown', () => {
+    document.body.classList.remove('hl-touch-active');
+  }, true);
   document.addEventListener('dragstart', (ev) => {
     if ((hlMode || editMode) && ev.target && ev.target.closest && ev.target.closest('.toc-item a')) {
       ev.preventDefault();
@@ -1963,6 +1966,7 @@
     const el = document.elementFromPoint(t.clientX, t.clientY);
     const host = el ? el.closest('.editable, .memo-box, .toc-memo') : null;
     if (!host) { touchPen = null; return; }
+    document.body.classList.add('hl-touch-active');
     const startRange = getCaretRangeAt(t.clientX, t.clientY);
     touchPen = { host, startX: t.clientX, startY: t.clientY, startRange, moved: false, targetMark: el.closest('mark.hl') };
   }, { passive: true });
@@ -1992,6 +1996,7 @@
 
   document.addEventListener('touchend', () => {
     lastTouchEndTs = Date.now();
+    document.body.classList.remove('hl-touch-active');
     if (!hlMode || !touchPen) return;
     const st = touchPen; touchPen = null;
     if (st.moved && st.liveRange && !st.liveRange.collapsed) {
