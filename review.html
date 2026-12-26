@@ -124,8 +124,12 @@
     padding: 10px 16px;
     background: var(--card-bg);
     border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .search-input {
+    flex: 1;
     width: 100%;
     padding: 8px 12px;
     border-radius: 8px;
@@ -134,6 +138,51 @@
     color: var(--text-color);
     font-size: 0.9em;
   }
+  .sync-err-banner {
+    display: none;
+    background: #fee2e2;
+    color: #991b1b;
+    border-bottom: 2px solid #dc2626;
+    padding: 10px 16px;
+    font-size: 0.88em;
+    font-weight: 700;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 48px;
+    z-index: 95;
+  }
+  .sync-err-banner.show { display: flex; }
+  body.dark-mode .sync-err-banner { background: #7f1d1d; color: #fecaca; border-bottom-color: #ef4444; }
+  .toc-sum-label { display: inline-block; cursor: pointer; }
+  .count-edit-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .count-edit-box {
+    background: var(--header-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 6px;
+    text-align: center;
+  }
+  .count-edit-box .ce-label { font-size: 0.78em; font-weight: 700; margin-bottom: 4px; }
+  .count-edit-ctrl { display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .count-edit-ctrl button {
+    width: 26px; height: 26px; border-radius: 6px;
+    border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color);
+    font-weight: 700; cursor: pointer;
+  }
+  .count-edit-ctrl input {
+    width: 42px; text-align: center; padding: 3px 2px;
+    border: 1px solid var(--border-color); border-radius: 6px;
+    background: var(--card-bg); color: var(--text-color); font-weight: 700;
+  }
+  .weak-badge { cursor: pointer; }
   .subject-bar {
     background: var(--bg-color);
     border-bottom: 1px solid var(--border-color);
@@ -586,10 +635,18 @@
     <button class="btn fl-item" tabindex="-1" onclick="undoLastHighlight()">↩️ 취소</button>
     <button class="btn btn-edit fl-item" tabindex="-1" id="editModeBtn" onclick="toggleEditMode()">✏️ 수정</button>
   </div>
+  <div class="sync-err-banner" id="syncErrorBanner">
+    <span id="syncErrorText">⚠️ 동기화 오류가 발생했습니다.</span>
+    <span style="display:inline-flex;gap:6px;">
+      <button type="button" class="btn btn-danger" onclick="retryCloudSyncNow()">🔄 지금 다시 올리기</button>
+      <button type="button" class="btn" onclick="hideSyncErrorBanner()">닫기</button>
+    </span>
+  </div>
   <div class="toast-msg" id="toastMsg"></div>
 
   <div class="search-box">
-    <input type="text" class="search-input" id="searchInput" placeholder="제목, 쟁점, 답안, 본문, 출처 검색..." oninput="debouncedSearch()">
+    <input type="text" class="search-input" id="searchInput" placeholder="제목, 쟁점, 답안, 본문, 출처 검색... (9 또는 Esc로 비우기)" oninput="debouncedSearch()">
+    <button type="button" class="btn" id="searchClearBtn" onclick="clearSearchFilter()" title="검색어 비우기 (단축키: 9)" style="display:none;">✕</button>
   </div>
 
   <!-- 1줄: 홈 + 대영역(형사/민사/공법) -->
@@ -629,8 +686,8 @@
 
   <div class="container">
     <details class="toc-section" id="tocSection" open>
-      <summary>📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</summary>
-      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 수정(<b>Esc</b> 종료) · <b>5</b> 형광펜 · <b>0</b> 형광펜 취소</div>
+      <summary onclick="if(!event.target.closest('.toc-sum-label')) event.preventDefault();"><span class="toc-sum-label">📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</span></summary>
+      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 수정 · <b>5</b> 형광펜 · <b>0</b> 형광펜 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 학습복귀</div>
       <ul class="toc-list" id="tocList"></ul>
       <div id="tocMoreWrap" style="display:none;margin-top:10px;gap:8px;justify-content:center;flex-wrap:wrap;"></div>
     </details>
@@ -670,6 +727,37 @@
 
       <label class="form-label">본문 / 상세 내용 (선택 — 3단계에서 펼쳐서 확인)</label>
       <textarea id="itemBodyInput" class="form-textarea" style="min-height:110px;" placeholder="사실관계, 판결요지, 기본서 요약 등을 자유롭게 입력하세요..."></textarea>
+
+      <label class="form-label" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>학습 이력 횟수 수정 (오입력 교정)</span>
+        <button type="button" class="btn" style="font-size:0.85em;padding:2px 8px;" onclick="resetModalCounts()">↺ 모두 0</button>
+      </label>
+      <div class="count-edit-grid">
+        <div class="count-edit-box">
+          <div class="ce-label">⭕ 완료</div>
+          <div class="count-edit-ctrl">
+            <button type="button" onclick="stepModalCount('itemOkCountInput', -1)">-</button>
+            <input type="number" id="itemOkCountInput" min="0" value="0">
+            <button type="button" onclick="stepModalCount('itemOkCountInput', 1)">+</button>
+          </div>
+        </div>
+        <div class="count-edit-box">
+          <div class="ce-label">🔺 헷갈림</div>
+          <div class="count-edit-ctrl">
+            <button type="button" onclick="stepModalCount('itemConfCountInput', -1)">-</button>
+            <input type="number" id="itemConfCountInput" min="0" value="0">
+            <button type="button" onclick="stepModalCount('itemConfCountInput', 1)">+</button>
+          </div>
+        </div>
+        <div class="count-edit-box">
+          <div class="ce-label">❌ 미암기</div>
+          <div class="count-edit-ctrl">
+            <button type="button" onclick="stepModalCount('itemMissCountInput', -1)">-</button>
+            <input type="number" id="itemMissCountInput" min="0" value="0">
+            <button type="button" onclick="stepModalCount('itemMissCountInput', 1)">+</button>
+          </div>
+        </div>
+      </div>
 
       <div id="itemModalMsg" style="font-size:0.84em;font-weight:700;color:#dc2626;margin-top:6px;min-height:1.1em;"></div>
       <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;">
@@ -852,8 +940,22 @@
   let lastSavedTs = Number(localStorage.getItem(REVIEW_UPDATED_KEY) || 0);
 
   function debouncedSearch() {
+    const clr = document.getElementById('searchClearBtn');
+    const inp = document.getElementById('searchInput');
+    if (clr && inp) clr.style.display = inp.value ? 'inline-flex' : 'none';
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { renderLimit = PAGE_SIZE; renderAll(); }, 150);
+  }
+  function clearSearchFilter(keepToast = false) {
+    const inp = document.getElementById('searchInput');
+    const clr = document.getElementById('searchClearBtn');
+    const hadText = inp && inp.value.length > 0;
+    if (inp) { inp.value = ''; inp.blur(); }
+    if (clr) clr.style.display = 'none';
+    clearTimeout(searchTimer);
+    renderLimit = PAGE_SIZE;
+    renderAll();
+    if (hadText && !keepToast) showToast('🧹 검색 필터를 초기화했습니다.');
   }
   function debouncedBulkPreview() {
     clearTimeout(bulkPreviewTimer);
@@ -1158,9 +1260,9 @@
     return (Number(it.missCount || 0) * 2) + Number(it.confCount || 0);
   }
   function weakBadgeItem(it) {
-    const m = Number(it.missCount || 0), c = Number(it.confCount || 0);
-    if (m + c === 0) return '';
-    return `<span class="weak-badge" title="미암기 ${m}회 · 헷갈림 ${c}회">❌${m} 🔺${c}</span>`;
+    const o = Number(it.okCount || 0), m = Number(it.missCount || 0), c = Number(it.confCount || 0);
+    if (o + m + c === 0) return '';
+    return `<span class="weak-badge" title="클릭하여 횟수 수정 (⭕${o} · 🔺${c} · ❌${m})" onclick="openEditModal('${it.id}', event)">❌${m} 🔺${c}${o > 0 ? ' ⭕' + o : ''}</span>`;
   }
   function toggleWeakSort() {
     weakSort = !weakSort;
@@ -1230,7 +1332,8 @@
     if (!it) return;
     if (missionMode) {
       it.status = st;
-      if (st === 3) it.missCount = Number(it.missCount || 0) + 1;
+      if (st === 4) it.okCount = Number(it.okCount || 0) + 1;
+      else if (st === 3) it.missCount = Number(it.missCount || 0) + 1;
       else if (st === 2) it.confCount = Number(it.confCount || 0) + 1;
       missionDoneIds.add(id);
       saveItems(true, it.group);
@@ -1240,7 +1343,8 @@
     const cur = normStatus(it.status);
     const next = (cur === st) ? 1 : st;
     if (next !== cur) {
-      if (next === 3) it.missCount = Number(it.missCount || 0) + 1;
+      if (next === 4) it.okCount = Number(it.okCount || 0) + 1;
+      else if (next === 3) it.missCount = Number(it.missCount || 0) + 1;
       else if (next === 2) it.confCount = Number(it.confCount || 0) + 1;
     }
     it.status = next;
@@ -1527,6 +1631,20 @@
     renderModalTypeChips();
   }
 
+  function stepModalCount(inputId, delta) {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el.value = Math.max(0, (parseInt(el.value, 10) || 0) + delta);
+  }
+  function resetModalCounts() {
+    const o = document.getElementById('itemOkCountInput');
+    const c = document.getElementById('itemConfCountInput');
+    const m = document.getElementById('itemMissCountInput');
+    if (o) o.value = 0;
+    if (c) c.value = 0;
+    if (m) m.value = 0;
+  }
+
   function openAddModal() {
     editingItemId = null;
     document.getElementById('itemModalTitle').textContent = '➕ 복습 항목 추가';
@@ -1539,6 +1657,7 @@
     document.getElementById('itemMemoInput').value = '';
     document.getElementById('itemSourceInput').value = '';
     document.getElementById('itemBodyInput').value = '';
+    resetModalCounts();
     document.getElementById('itemModalMsg').textContent = '';
     document.getElementById('itemModal').classList.add('show');
   }
@@ -1558,6 +1677,9 @@
     document.getElementById('itemMemoInput').value = strip(it.memo);
     document.getElementById('itemSourceInput').value = strip(it.source);
     document.getElementById('itemBodyInput').value = strip(it.body);
+    document.getElementById('itemOkCountInput').value = Math.max(0, Number(it.okCount || 0));
+    document.getElementById('itemConfCountInput').value = Math.max(0, Number(it.confCount || 0));
+    document.getElementById('itemMissCountInput').value = Math.max(0, Number(it.missCount || 0));
     document.getElementById('itemModalMsg').textContent = '';
     document.getElementById('itemModal').classList.add('show');
   }
@@ -1584,7 +1706,10 @@
       issue: escapeHtml(document.getElementById('itemIssueInput').value.trim()),
       memo: escapeHtml(rawMemo).replace(/\n/g, '<br>'),
       source: escapeHtml(document.getElementById('itemSourceInput').value.trim()),
-      body: escapeHtml(rawBody).replace(/\n/g, '<br>')
+      body: escapeHtml(rawBody).replace(/\n/g, '<br>'),
+      okCount: Math.max(0, parseInt(document.getElementById('itemOkCountInput').value, 10) || 0),
+      confCount: Math.max(0, parseInt(document.getElementById('itemConfCountInput').value, 10) || 0),
+      missCount: Math.max(0, parseInt(document.getElementById('itemMissCountInput').value, 10) || 0)
     };
     if (editingItemId) {
       const it = items.find(x => x.id === editingItemId);
@@ -2170,7 +2295,11 @@
   }
   function refreshSyncBtn() {
     const { token, gistId } = getSyncConfig();
-    document.getElementById('syncBtn').textContent = (token && gistId) ? '☁️ 동기화됨' : '☁️ 동기화';
+    const btn = document.getElementById('syncBtn');
+    if (!btn) return;
+    if (!token || !gistId) btn.textContent = '☁️ 동기화';
+    else if (dirtyGroups.size > 0) btn.textContent = `⏳ 미전송 (${dirtyGroups.size})`;
+    else btn.textContent = '☁️ 동기화됨';
   }
   function openSyncModal() {
     const { token, gistId } = getSyncConfig();
@@ -2257,10 +2386,40 @@
     return out;
   }
 
+  let syncRetryTimer = null;
+  function showSyncErrorBanner(detail) {
+    const b = document.getElementById('syncErrorBanner');
+    const txt = document.getElementById('syncErrorText');
+    if (txt) txt.textContent = `⚠️ 동기화 오류: ${detail} (현재 기기에는 안전 저장됨 · 15초 후 자동 재시도)`;
+    if (b) b.classList.add('show');
+    showToast(`⚠️ 동기화 오류! (${detail})`, 4500);
+  }
+  function hideSyncErrorBanner() {
+    const b = document.getElementById('syncErrorBanner');
+    if (b) b.classList.remove('show');
+  }
+  function retryCloudSyncNow() {
+    clearTimeout(syncRetryTimer);
+    syncRetryTimer = null;
+    cloudPush(true);
+  }
+
+  let isCloudPushing = false;
   async function cloudPush(manual) {
     const { token, gistId } = getSyncConfig();
-    if (!token || !gistId) return;
     const msg = document.getElementById('syncModalMsg');
+    if (!token || !gistId) {
+      if (manual && msg) msg.textContent = '⚠️ Token과 Gist ID가 모두 입력되어 있어야 합니다.';
+      return;
+    }
+    if (isCloudPushing) {
+      if (manual && msg) msg.textContent = '⏳ 이미 업로드 중입니다. 잠시만 기다려 주세요...';
+      return;
+    }
+    isCloudPushing = true;
+    const syncBtn = document.getElementById('syncBtn');
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
     try {
       const updatedAt = lastSavedTs || Number(localStorage.getItem(REVIEW_UPDATED_KEY) || Date.now());
       const targets = manual || dirtyGroups.size === 0 ? Object.keys(GROUP_SYNC_FILES) : Array.from(dirtyGroups);
@@ -2271,26 +2430,50 @@
         const gItems = items.filter(x => x.group === g);
         Object.assign(files, splitGroupIntoChunkFiles(g, gItems, updatedAt));
       });
+      const totalParts = Object.values(files).filter(Boolean).length;
       if (!Object.keys(files).length) { refreshSyncBtn(); return; }
+      const bodyStr = JSON.stringify({ files });
+      const mbStr = (byteLenUtf8(bodyStr) / (1024 * 1024)).toFixed(1);
+      if (syncBtn) syncBtn.textContent = `⏳ 올리는중 (${totalParts})`;
+      if (manual && msg) msg.textContent = `⏳ 클라우드에 올리는 중... (파일 ${totalParts}개, 약 ${mbStr}MB)`;
       const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {
         method: 'PATCH',
         headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files })
+        body: bodyStr,
+        signal: controller.signal
       });
-      if (!res.ok) throw new Error('업로드 실패 ' + res.status);
+      if (!res.ok) {
+        const extra = (res.status === 403 || res.status === 429) ? ' · GitHub 요청 제한' : '';
+        throw new Error(`업로드 실패 (${res.status}${extra})`);
+      }
       targets.forEach(g => dirtyGroups.delete(g));
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+      hideSyncErrorBanner();
       refreshSyncBtn();
-      const totalParts = Object.values(files).filter(Boolean).length;
-      if (manual && msg) { msg.textContent = `✅ 대영역별 자동 분할 파일(${totalParts}개)로 올렸습니다.`; showToast('☁️ 저장 완료!'); }
+      if (manual && msg) { msg.textContent = `✅ 대영역별 자동 분할 파일(${totalParts}개, 약 ${mbStr}MB) 업로드 완료!`; showToast('☁️ 업로드 완료!'); }
     } catch (e) {
-      document.getElementById('syncBtn').textContent = '⚠️ 오류';
-      if (manual && msg) msg.textContent = '⚠️ ' + e.message;
+      const errMsg = e.name === 'AbortError' ? '응답 시간 초과 (25초) — 네트워크 상태를 확인하세요' : e.message;
+      if (syncBtn) syncBtn.textContent = '⚠️ 오류';
+      if (manual && msg) msg.textContent = '⚠️ ' + errMsg;
+      showSyncErrorBanner(errMsg);
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = setTimeout(() => cloudPush(false), 15000);
+    } finally {
+      clearTimeout(timeoutId);
+      isCloudPushing = false;
     }
   }
   async function cloudPull(manual) {
     const { token, gistId } = getSyncConfig();
-    if (!token || !gistId) return;
     const msg = document.getElementById('syncModalMsg');
+    if (!token || !gistId) {
+      if (manual && msg) msg.textContent = '⚠️ Token과 Gist ID가 모두 입력되어 있어야 합니다.';
+      return;
+    }
+    const syncBtn = document.getElementById('syncBtn');
+    if (manual && msg) msg.textContent = '⏳ 클라우드에서 가져오는 중...';
+    if (syncBtn && manual) syncBtn.textContent = '⏳ 받는중...';
     try {
       const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId) + '?t=' + Date.now(), {
         headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json' }
@@ -2381,9 +2564,11 @@
         await cloudPush(false);
       }
       refreshSyncBtn();
+      hideSyncErrorBanner();
     } catch (e) {
       document.getElementById('syncBtn').textContent = '⚠️ 오류';
       if (manual && msg) msg.textContent = '⚠️ ' + e.message;
+      showSyncErrorBanner(e.message);
     }
   }
 
@@ -2416,15 +2601,44 @@
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
     const isTyping = (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable));
-    if (ev.key === 'Escape' && editMode) {
-      if (isTyping && ev.target.blur) ev.target.blur();
-      toggleEditMode();
-      return;
+    const openModal = document.querySelector('.modal-backdrop.show');
+    if (ev.key === 'Escape') {
+      if (openModal) {
+        ev.preventDefault();
+        openModal.classList.remove('show');
+        return;
+      }
+      if (ev.target && ev.target.id === 'searchInput') {
+        ev.preventDefault();
+        clearSearchFilter();
+        return;
+      }
+      if (isTyping || editMode) {
+        ev.preventDefault();
+        const host = ev.target && ev.target.closest ? ev.target.closest('[data-id]') : null;
+        const focusId = host ? host.getAttribute('data-id') : kbdFocusId;
+        if (isTyping && ev.target.blur) ev.target.blur();
+        if (editMode) toggleEditMode();
+        const list = getTocItems();
+        if (focusId && list.length) {
+          const idx = list.findIndex(el => el.getAttribute('data-id') === focusId);
+          if (idx >= 0) setKbdFocusByIndex(idx, false);
+        }
+        showToast('📚 학습 모드로 돌아왔습니다 (↑/↓ 이동 · Space 답안)', 1800);
+        return;
+      }
+      const sInp = document.getElementById('searchInput');
+      if (sInp && sInp.value) {
+        ev.preventDefault();
+        clearSearchFilter();
+        return;
+      }
     }
     if (isTyping) return;
-    if (document.querySelector('.modal-backdrop.show')) return;
+    if (openModal) return;
     const k = ev.key;
     const kl = k.toLowerCase();
+    if (k === '9') { ev.preventDefault(); clearSearchFilter(); return; }
     if (k === '4') { ev.preventDefault(); toggleEditMode(); return; }
     if (k === '5') { ev.preventDefault(); toggleHighlightMode(); return; }
     if (k === '0') { ev.preventDefault(); undoLastHighlight(); return; }
