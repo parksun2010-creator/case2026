@@ -1392,7 +1392,7 @@
   }
 
   function openAndScroll(id, ev) {
-    if (editMode) { if (ev) ev.preventDefault(); return; }
+    if (editMode || hlMode) { if (ev) ev.preventDefault(); return; }
     lastOpenedId = id;
     openCardIds.add(id);
     const card = document.getElementById(id);
@@ -1819,6 +1819,24 @@
     while (mark.firstChild) p.insertBefore(mark.firstChild, mark);
     p.removeChild(mark);
   }
+  function extractCleanFieldHtml(host, field) {
+    if (field === 'title' && host.tagName === 'A') {
+      const clone = host.cloneNode(true);
+      clone.querySelectorAll('.toc-badge, .type-badge, .weak-badge').forEach(b => b.remove());
+      return clone.innerHTML.replace(/\u200B/g, '');
+    }
+    let val = host.innerHTML;
+    if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+    return val.replace(/\u200B/g, '');
+  }
+  function extractCleanFromHtml(htmlStr, field) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = htmlStr || '';
+    if (field === 'title') tmp.querySelectorAll('.toc-badge, .type-badge, .weak-badge').forEach(b => b.remove());
+    let val = tmp.innerHTML;
+    if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+    return val.replace(/\u200B/g, '');
+  }
 
   function applyHighlightRange(range, host) {
     if (!range || range.collapsed || !host) return;
@@ -1848,6 +1866,7 @@
       let node;
       while ((node = walker.nextNode())) {
         if (!node.nodeValue || !node.nodeValue.trim()) continue;
+        if (node.parentElement && node.parentElement.closest('.toc-badge, .type-badge, .weak-badge')) continue;
         try { if (range.intersectsNode(node)) textNodes.push(node); } catch (e) {}
       }
       textNodes.forEach(tn => {
@@ -1863,14 +1882,25 @@
       });
     }
 
-    hlUndoStack.push({ id, field, prevHtml });
+    hlUndoStack.push({ id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
     if (hlUndoStack.length > 30) hlUndoStack.shift();
-    let val = host.innerHTML;
-    if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+    const val = extractCleanFieldHtml(host, field);
     it[field] = val;
-    saveItems();
+    saveItems(true, it.group);
     if (field === 'memo') {
       document.querySelectorAll(`[data-id="${id}"][data-field="memo"]`).forEach(o => { if (o !== host) o.innerHTML = val; });
+    } else if (field === 'issue') {
+      document.querySelectorAll(`[data-id="${id}"][data-field="issue"]`).forEach(o => {
+        if (o !== host) o.innerHTML = o.classList.contains('card-issue-preview') ? ('📌 쟁점: ' + val) : ('📌 ' + val);
+      });
+    } else if (field === 'title') {
+      const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+      document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(o => {
+        if (o !== host) {
+          if (o.tagName === 'A') o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
+          else o.innerHTML = val;
+        }
+      });
     }
   }
 
@@ -1879,10 +1909,8 @@
     const last = hlUndoStack.pop();
     const it = items.find(x => x.id === last.id);
     if (!it) return;
-    let val = last.prevHtml;
-    if (last.field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
-    it[last.field] = val;
-    saveItems();
+    it[last.field] = extractCleanFromHtml(last.prevHtml, last.field);
+    saveItems(true, it.group);
     renderAll();
     showToast('↩️ 형광펜 작업을 되돌렸습니다.');
   }
@@ -1958,11 +1986,25 @@
         const prevHtml = st.host.innerHTML;
         unwrapMark(st.targetMark);
         st.host.normalize();
-        hlUndoStack.push({ id, field, prevHtml });
-        let val = st.host.innerHTML;
-        if (field === 'issue') val = val.replace(/^📌\s*(?:쟁점:\s*)?/, '');
+        hlUndoStack.push({ id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
+        const val = extractCleanFieldHtml(st.host, field);
         it[field] = val;
-        saveItems();
+        saveItems(true, it.group);
+        if (field === 'memo') {
+          document.querySelectorAll(`[data-id="${id}"][data-field="memo"]`).forEach(o => { if (o !== st.host) o.innerHTML = val; });
+        } else if (field === 'issue') {
+          document.querySelectorAll(`[data-id="${id}"][data-field="issue"]`).forEach(o => {
+            if (o !== st.host) o.innerHTML = o.classList.contains('card-issue-preview') ? ('📌 쟁점: ' + val) : ('📌 ' + val);
+          });
+        } else if (field === 'title') {
+          const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+          document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(o => {
+            if (o !== st.host) {
+              if (o.tagName === 'A') o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
+              else o.innerHTML = val;
+            }
+          });
+        }
       }
     }
   });
