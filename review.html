@@ -1967,6 +1967,58 @@
     }
   });
 
+  // 형광펜(<mark>) 끝/시작에서 타이핑 시 형광펜이 번지지 않도록 커서를 바깥으로 탈출
+  function escapeCaretFromMarkEdge() {
+    const sel = window.getSelection();
+    if (!sel || !sel.isCollapsed || !sel.rangeCount) return false;
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    const offset = range.startOffset;
+    const host = (node.nodeType === 1 ? node : node.parentElement);
+    if (!host || !host.closest('.memo-box, .toc-memo, .editable')) return false;
+    const mark = host.closest('mark.hl');
+    if (!mark || !mark.parentNode) return false;
+
+    const isAtStart = (node.nodeType === 3)
+      ? (offset === 0 && !node.previousSibling)
+      : (offset === 0);
+    const isAtEnd = (node.nodeType === 3)
+      ? (offset === node.nodeValue.length && !node.nextSibling)
+      : (offset === node.childNodes.length);
+
+    if (!isAtStart && !isAtEnd) return false;
+    const nr = document.createRange();
+    if (isAtEnd) {
+      let after = mark.nextSibling;
+      if (!after || after.nodeType !== 3) {
+        after = document.createTextNode('');
+        mark.parentNode.insertBefore(after, mark.nextSibling);
+      }
+      nr.setStart(after, 0);
+    } else {
+      let before = mark.previousSibling;
+      if (!before || before.nodeType !== 3) {
+        before = document.createTextNode('');
+        mark.parentNode.insertBefore(before, mark);
+      }
+      nr.setStart(before, before.nodeValue.length);
+    }
+    nr.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(nr);
+    return true;
+  }
+  document.addEventListener('compositionstart', (ev) => {
+    if (!ev.target || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
+    escapeCaretFromMarkEdge();
+  });
+  document.addEventListener('beforeinput', (ev) => {
+    if (ev.inputType !== 'insertText' && ev.inputType !== 'insertParagraph') return;
+    if (!ev.target || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
+    if (ev.isComposing) return;
+    escapeCaretFromMarkEdge();
+  });
+
   // 붙여넣기: 서식 제거하되 형광펜(<mark>)만 유지
   function sanitizePaste(htmlStr) {
     const tmp = document.createElement('div'); tmp.innerHTML = htmlStr;
