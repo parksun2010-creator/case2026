@@ -120,6 +120,15 @@
     user-select: none;
     -webkit-touch-callout: none;
   }
+  body.hl-mode .toc-item a,
+  body.hl-mode .toc-item a *,
+  body.hl-mode .editable,
+  body.hl-mode .memo-box,
+  body.hl-mode .toc-memo {
+    cursor: text !important;
+    -webkit-user-drag: none;
+  }
+  body.edit-mode .toc-item a { cursor: text !important; -webkit-user-drag: none; }
   .search-box {
     padding: 10px 16px;
     background: var(--card-bg);
@@ -1496,7 +1505,7 @@
       return `
         <li class="toc-item ${stCls}" data-id="${it.id}">
           <div class="toc-link-wrap">
-            <a href="#${it.id}" class="editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
+            <a href="#${it.id}" draggable="false" class="editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
               <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${it.title}${weakBadgeItem(it)}
             </a>
             ${issueHtml}
@@ -1597,6 +1606,7 @@
   function toggleEditMode() {
     editMode = !editMode;
     document.getElementById('editModeBtn').classList.toggle('active', editMode);
+    document.body.classList.toggle('edit-mode', editMode);
     if (editMode && hlMode) toggleHighlightMode();
     document.querySelectorAll('.editable').forEach(el => el.setAttribute('contenteditable', editMode ? 'true' : 'false'));
   }
@@ -1807,11 +1817,17 @@
     hlMode = !hlMode;
     const btn = document.getElementById('hlModeBtn');
     btn.classList.toggle('active', hlMode);
+    document.body.classList.toggle('hl-mode', hlMode);
     btn.blur();
     if (isTouchDevice) document.body.classList.toggle('hl-touch-active', hlMode);
     if (hlMode && editMode) toggleEditMode();
     if (hlMode && isTouchDevice) showToast('🖍️ 펜 모드 ON: 꾹 누르지 말고 손가락으로 쓱 그으세요!');
   }
+  document.addEventListener('dragstart', (ev) => {
+    if ((hlMode || editMode) && ev.target && ev.target.closest && ev.target.closest('.toc-item a')) {
+      ev.preventDefault();
+    }
+  });
 
   function unwrapMark(mark) {
     const p = mark.parentNode;
