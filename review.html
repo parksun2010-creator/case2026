@@ -799,6 +799,12 @@
       <label class="form-label">시험 유형 기본값 (선택 — 헤더에 적으면 자동 전환)</label>
       <div class="chip-group" id="bulkTypeChips"></div>
 
+      <label class="form-label">추가 위치</label>
+      <div class="chip-group" id="bulkPosChips">
+        <button type="button" class="btn active" data-bpos="top" onclick="selectBulkPos('top')">⬆️ 맨 위에 추가</button>
+        <button type="button" class="btn" data-bpos="bottom" onclick="selectBulkPos('bottom')">⬇️ 맨 아래에 추가</button>
+      </div>
+
       <label class="form-label">내용 붙여넣기 (한 줄당 1문제)</label>
       <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="debouncedBulkPreview()" placeholder="예시:&#10;[형사 / 형법 / 사례]&#10;예비죄 중지미수 준용 여부 // (소극) 양형으로 해결&#10;&#10;[민법 / 선택]&#10;채권자취소권의 제척기간 // 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법 / 기록]&#10;처분의 개념 // 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
       <div id="bulkMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
@@ -2180,10 +2186,18 @@
     renderBulkTypeChips();
     updateBulkPreview();
   }
+  let bulkPos = 'top';
+  try { const sp = localStorage.getItem('std_review_bulk_pos_v1'); if (sp === 'bottom' || sp === 'top') bulkPos = sp; } catch (e) {}
+  function selectBulkPos(pos) {
+    bulkPos = (pos === 'bottom') ? 'bottom' : 'top';
+    try { localStorage.setItem('std_review_bulk_pos_v1', bulkPos); } catch (e) {}
+    document.querySelectorAll('#bulkPosChips [data-bpos]').forEach(b => b.classList.toggle('active', b.getAttribute('data-bpos') === bulkPos));
+  }
   function openBulkAddModal() {
     const defGrp = currentGroup === 'ALL' ? '형사' : currentGroup;
     bulkType = defGrp === '지재법' ? '사례' : ((currentType !== 'ALL' && currentType !== '__NONE__') ? currentType : '');
     selectBulkGroup(defGrp);
+    selectBulkPos(bulkPos);
     document.getElementById('bulkSubInput').value = (currentSub !== 'ALL' && currentSub !== '__NONE__') ? currentSub : '';
     document.getElementById('bulkTextarea').value = '';
     document.getElementById('bulkMsg').textContent = '';
@@ -2364,13 +2378,13 @@
           body: memoHtml
         };
       }
-      items = newItems.concat(items);
+      items = (bulkPos === 'bottom') ? items.concat(newItems) : newItems.concat(items);
       touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
       await saveItemsNow(true);
       closeBulkAddModal();
       renderSubBar();
       renderAll();
-      showToast(`✅ ${arr.length}건 추가 및 로컬 저장 완료!`);
+      showToast(`✅ ${arr.length}건 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가 및 저장 완료!`);
     } finally {
       isBulkAdding = false;
     }
