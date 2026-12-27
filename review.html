@@ -642,7 +642,6 @@
   <div class="floating-bar" id="floatingBar">
     <button class="btn" tabindex="-1" onclick="document.getElementById('floatingBar').classList.toggle('collapsed')" title="도구 접기/펴기">⚙️</button>
     <button class="btn fl-item" tabindex="-1" onclick="goToToc(lastOpenedId, event)">⬆️ 목차</button>
-    <button class="btn fl-item" tabindex="-1" onclick="undoLastHighlight()">↩️ 취소</button>
     <button class="btn btn-edit fl-item" tabindex="-1" id="editModeBtn" onclick="toggleEditMode()">✏️ 수정</button>
     <button class="btn btn-hl fl-item" tabindex="-1" id="hlModeBtn" onclick="toggleHighlightMode()">🖍️ 형광펜</button>
   </div>
@@ -690,6 +689,7 @@
     <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
     <button class="btn btn-danger" onclick="deleteCurrentScope()" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
     <button class="btn" id="undoDeleteBtn" onclick="undoLastDelete()" disabled style="opacity:0.45;" title="직전 삭제 내역 복구">↩️ 삭제 취소</button>
+    <button class="btn" onclick="undoLastHighlight()" title="직전 수정/형광펜 되돌리기 (단축키: 0)">↩️ 수정/형광펜 취소</button>
     <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
@@ -698,7 +698,7 @@
   <div class="container">
     <details class="toc-section" id="tocSection" open>
       <summary onclick="if(!event.target.closest('.toc-sum-label')) event.preventDefault();"><span class="toc-sum-label">📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</span></summary>
-      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 수정 · <b>5</b> 형광펜 · <b>0</b> 형광펜 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 학습복귀</div>
+      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 수정 · <b>5</b> 형광펜 · <b>0</b> 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 학습복귀</div>
       <ul class="toc-list" id="tocList"></ul>
       <div id="tocMoreWrap" style="display:none;margin-top:10px;gap:8px;justify-content:center;flex-wrap:wrap;"></div>
     </details>
@@ -1566,6 +1566,22 @@
 
   function bindEditableInputs() {
     document.querySelectorAll('[data-id][data-field]').forEach(el => {
+      el.addEventListener('focus', () => {
+        const field = el.getAttribute('data-field');
+        el.dataset.editPrev = extractCleanFieldHtml(el, field);
+      });
+      el.addEventListener('blur', () => {
+        if (el.dataset.editPrev === undefined) return;
+        const id = el.getAttribute('data-id');
+        const field = el.getAttribute('data-field');
+        const prevHtml = el.dataset.editPrev;
+        delete el.dataset.editPrev;
+        const curHtml = extractCleanFieldHtml(el, field);
+        if (prevHtml !== curHtml) {
+          hlUndoStack.push({ id, field, prevHtml });
+          if (hlUndoStack.length > 30) hlUndoStack.shift();
+        }
+      });
       el.addEventListener('input', () => {
         const id = el.getAttribute('data-id');
         const field = el.getAttribute('data-field');
@@ -1926,14 +1942,14 @@
   }
 
   function undoLastHighlight() {
-    if (!hlUndoStack.length) { showToast('되돌릴 형광펜 작업이 없습니다.'); return; }
+    if (!hlUndoStack.length) { showToast('되돌릴 수정/형광펜 작업이 없습니다.'); return; }
     const last = hlUndoStack.pop();
     const it = items.find(x => x.id === last.id);
     if (!it) return;
     it[last.field] = extractCleanFromHtml(last.prevHtml, last.field);
     saveItems(true, it.group);
     renderAll();
-    showToast('↩️ 형광펜 작업을 되돌렸습니다.');
+    showToast('↩️ 직전 수정/형광펜 작업을 되돌렸습니다.');
   }
 
   let lastTouchEndTs = 0;
