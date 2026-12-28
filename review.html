@@ -193,6 +193,7 @@
     background: var(--card-bg); color: var(--text-color); font-weight: 700;
   }
   .weak-badge { cursor: pointer; }
+  .btn-focus.active { background: #d97706; border-color: #d97706; color: #fff; }
   .subject-bar {
     background: var(--bg-color);
     border-bottom: 1px solid var(--border-color);
@@ -692,6 +693,7 @@
     <button class="btn" onclick="undoLastHighlight()" title="직전 수정/형광펜 되돌리기 (단축키: 0)">↩️ 수정/형광펜 취소</button>
     <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
+    <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 2분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
   </div>
 
@@ -2510,10 +2512,51 @@
   }
   let syncFirstDirtyTs = 0;
   let lastUserActivityTs = 0;
+  let focusSyncMode = false;
+  let focusBackupTimer = null;
+  const FOCUS_BACKUP_MS = 120000; // 2분마다 안전 백업
+
+  function toggleFocusSyncMode() {
+    focusSyncMode = !focusSyncMode;
+    const btn = document.getElementById('focusSyncBtn');
+    if (btn) {
+      btn.classList.toggle('active', focusSyncMode);
+      btn.textContent = focusSyncMode ? '🎧 집중 중 (2분 백업)' : '🎧 집중 모드';
+    }
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    if (focusSyncMode) {
+      clearInterval(focusBackupTimer);
+      focusBackupTimer = setInterval(() => {
+        if (dirtyGroups.size > 0 && Date.now() >= syncNextAllowedTs && !isCloudPushing) {
+          syncFirstDirtyTs = 0;
+          cloudPush(false);
+        }
+      }, FOCUS_BACKUP_MS);
+      showToast('🎧 집중 모드 ON: 로컬에 즉시 저장하며, 2분마다 1회만 클라우드 백업합니다.', 3200);
+    } else {
+      clearInterval(focusBackupTimer);
+      focusBackupTimer = null;
+      if (dirtyGroups.size > 0) {
+        clearTimeout(syncRetryTimer);
+        syncRetryTimer = null;
+        syncNextAllowedTs = 0;
+        syncFirstDirtyTs = 0;
+        showToast('☁️ 집중 모드 종료 — 밀린 변경분을 즉시 업로드합니다!', 2500);
+        cloudPush(false);
+      } else {
+        showToast('🎧 집중 모드 종료 (모두 동기화됨)', 2000);
+      }
+    }
+    refreshSyncBtn();
+  }
+
   function scheduleCloudPush() {
     const { token, gistId } = getSyncConfig();
     if (!token || !gistId) return;
     refreshSyncBtn();
+    // 집중 모드 ON일 때는 2분 주기 백업 타이머에만 맡김
+    if (focusSyncMode) return;
     // 요청 제한/오류 백오프 중에는 새로 두드리지 않고 예약된 재시도 타이머를 유지
     if (Date.now() < syncNextAllowedTs) return;
     if (!syncFirstDirtyTs) syncFirstDirtyTs = Date.now();
@@ -2533,6 +2576,7 @@
   }
   const markUserActivity = () => {
     lastUserActivityTs = Date.now();
+    if (focusSyncMode) return;
     if (dirtyGroups.size > 0 && syncTimer && Date.now() >= syncNextAllowedTs && (Date.now() - syncFirstDirtyTs) < 60000) {
       clearTimeout(syncTimer);
       syncTimer = setTimeout(() => {
@@ -2545,7 +2589,7 @@
       }, 4000);
     }
   };
-  ['scroll', 'touchstart', 'pointerdown', 'keydown'].forEach(evName => {
+  ['scroll', 'touchstart', 'touchmove', 'pointerdown', 'keydown'].forEach(evName => {
     window.addEventListener(evName, markUserActivity, { passive: true, capture: true });
   });
   function byteLenUtf8(str) {
