@@ -2518,12 +2518,12 @@
     if (Date.now() < syncNextAllowedTs) return;
     if (!syncFirstDirtyTs) syncFirstDirtyTs = Date.now();
     const elapsed = Date.now() - syncFirstDirtyTs;
-    // 조작 멈춤 후 2.5초 뒤 업로드하되, 계속 조작해도 최대 15초마다 1회는 전송
-    const delay = elapsed >= 15000 ? 300 : 2500;
+    // 조작 멈춤 후 4초 뒤 업로드 (계속 조작 중에는 보류, 최대 60초 상한)
+    const delay = elapsed >= 60000 ? 500 : 4000;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
       const idleFor = Date.now() - lastUserActivityTs;
-      if (idleFor < 1500 && (Date.now() - syncFirstDirtyTs) < 15000) {
+      if (idleFor < 3500 && (Date.now() - syncFirstDirtyTs) < 60000) {
         scheduleCloudPush();
         return;
       }
@@ -2533,16 +2533,16 @@
   }
   const markUserActivity = () => {
     lastUserActivityTs = Date.now();
-    if (dirtyGroups.size > 0 && syncTimer && Date.now() >= syncNextAllowedTs && (Date.now() - syncFirstDirtyTs) < 15000) {
+    if (dirtyGroups.size > 0 && syncTimer && Date.now() >= syncNextAllowedTs && (Date.now() - syncFirstDirtyTs) < 60000) {
       clearTimeout(syncTimer);
       syncTimer = setTimeout(() => {
-        if ((Date.now() - lastUserActivityTs) < 1500 && (Date.now() - syncFirstDirtyTs) < 15000) {
+        if ((Date.now() - lastUserActivityTs) < 3500 && (Date.now() - syncFirstDirtyTs) < 60000) {
           scheduleCloudPush();
           return;
         }
         syncFirstDirtyTs = 0;
         cloudPush(false);
-      }, 2500);
+      }, 4000);
     }
   };
   ['scroll', 'touchstart', 'pointerdown', 'keydown'].forEach(evName => {
