@@ -194,6 +194,19 @@
   }
   .weak-badge { cursor: pointer; }
   .btn-focus.active { background: #d97706; border-color: #d97706; color: #fff; }
+  .last-st-bar { display: none; }
+  .log-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 6px;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.85em;
+  }
+  .log-row:last-child { border-bottom: none; }
+  .log-meta { min-width: 0; flex: 1; }
+  .log-time { color: var(--muted-color); font-size: 0.85em; margin-right: 6px; }
   .subject-bar {
     background: var(--bg-color);
     border-bottom: 1px solid var(--border-color);
@@ -691,6 +704,7 @@
     <button class="btn btn-danger" onclick="deleteCurrentScope()" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
     <button class="btn" id="undoDeleteBtn" onclick="undoLastDelete()" disabled style="opacity:0.45;" title="직전 삭제 내역 복구">↩️ 삭제 취소</button>
     <button class="btn" onclick="undoLastHighlight()" title="직전 수정/형광펜 되돌리기 (단축키: 0)">↩️ 수정/형광펜 취소</button>
+    <button class="btn" id="statusLogBtn" onclick="openStatusLogModal()" title="이 기기에서 누른 O/△/X 최근 기록 확인 및 되돌리기">🕘 이력</button>
     <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 2분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
@@ -831,6 +845,21 @@
         <button class="btn" onclick="copyReviewBackup()">📋 복사</button>
         <button class="btn btn-ok" onclick="applyReviewBackup()">✅ 적용하기</button>
         <button class="btn" onclick="closeBackupModal()">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 최근 상태 변경 이력 모달 (이 기기 전용, 동기화 X) -->
+  <div class="modal-backdrop" id="statusLogModal" onmousedown="if(event.target===this) closeStatusLogModal()">
+    <div class="modal-box">
+      <h3 style="margin-bottom:6px;">🕘 최근 O/△/X 변경 이력 (이 기기 전용)</h3>
+      <p style="font-size:0.82em;color:var(--muted-color);margin-bottom:8px;">
+        실수로 잘못 누른 항목을 확인하고 원래 상태로 되돌릴 수 있습니다. (최대 30건 · 동기화되지 않음)
+      </p>
+      <div id="statusLogList" style="max-height:55vh;overflow-y:auto;"></div>
+      <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;">
+        <button class="btn" onclick="clearStatusLog()">🗑️ 이력 비우기</button>
+        <button class="btn" onclick="closeStatusLogModal()">닫기</button>
       </div>
     </div>
   </div>
@@ -1345,28 +1374,111 @@
       <button class="st-chip ${st===3?'active':''}" data-st="3" title="미암기" onclick="setStatusDirect('${id}',3,event)">❌</button>
     </div>`;
   }
+  let statusHistoryLog = [];
+  let statusLogSeq = 1;
+  function statusShortLabel(st) {
+    if (st === 4) return '⭕ 완료';
+    if (st === 2) return '🔺 헷갈림';
+    if (st === 3) return '❌ 미암기';
+    return '📘 학습';
+  }
+  function stripPlainTitle(htmlStr) {
+    const d = document.createElement('div');
+    d.innerHTML = htmlStr || '';
+    const t = (d.textContent || d.innerText || '').replace(/\s+/g, ' ').trim();
+    return t.length > 36 ? t.slice(0, 36) + '…' : t;
+  }
+  function recordStatusLog(entry) {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    statusHistoryLog.unshift({ logId: statusLogSeq++, time: `${hh}:${mm}:${ss}`, ...entry });
+    if (statusHistoryLog.length > 30) statusHistoryLog.length = 30;
+    const btn = document.getElementById('statusLogBtn');
+    if (btn) btn.textContent = statusHistoryLog.length ? `🕘 이력 (${statusHistoryLog.length})` : '🕘 이력';
+  }
+  function openStatusLogModal() {
+    renderStatusLogModal();
+    document.getElementById('statusLogModal').classList.add('show');
+  }
+  function closeStatusLogModal() {
+    document.getElementById('statusLogModal').classList.remove('show');
+  }
+  function clearStatusLog() {
+    statusHistoryLog = [];
+    const btn = document.getElementById('statusLogBtn');
+    if (btn) btn.textContent = '🕘 이력';
+    renderStatusLogModal();
+  }
+  function renderStatusLogModal() {
+    const wrap = document.getElementById('statusLogList');
+    if (!wrap) return;
+    if (!statusHistoryLog.length) {
+      wrap.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted-color);font-size:0.88em;">아직 기록된 O/△/X 변경 이력이 없습니다.</div>';
+      return;
+    }
+    wrap.innerHTML = statusHistoryLog.map(a => `
+      <div class="log-row">
+        <div class="log-meta">
+          <span class="log-time">${a.time}</span>
+          <b>${escapeHtml(a.titlePlain)}</b><br>
+          <span>${statusShortLabel(a.prevStatus)} → <b>${statusShortLabel(a.newStatus)}</b></span>
+        </div>
+        <button type="button" class="btn" style="padding:4px 9px;font-size:0.85em;flex-shrink:0;" onclick="undoStatusLogEntry(${a.logId})">↩️ 되돌리기</button>
+      </div>
+    `).join('');
+  }
+  function undoStatusLogEntry(logId) {
+    const idxLog = statusHistoryLog.findIndex(x => x.logId === logId);
+    if (idxLog < 0) return;
+    const a = statusHistoryLog[idxLog];
+    statusHistoryLog.splice(idxLog, 1);
+    const btn = document.getElementById('statusLogBtn');
+    if (btn) btn.textContent = statusHistoryLog.length ? `🕘 이력 (${statusHistoryLog.length})` : '🕘 이력';
+    const it = items.find(x => x.id === a.id);
+    if (!it) { renderStatusLogModal(); showToast('해당 항목을 찾을 수 없습니다.'); return; }
+    it.status = a.prevStatus;
+    it.okCount = a.prevOk;
+    it.confCount = a.prevConf;
+    it.missCount = a.prevMiss;
+    if (a.wasMissionDone) missionDoneIds.delete(a.id);
+    saveItems(true, it.group);
+    renderStatusLogModal();
+    renderAll();
+    const list = getTocItems();
+    const idx = list.findIndex(el => el.getAttribute('data-id') === a.id);
+    if (idx >= 0) setKbdFocusByIndex(idx, true);
+    showToast(`↩️ [${a.titlePlain}] ${statusShortLabel(a.prevStatus)} 상태로 복구했습니다!`);
+  }
+
   function setStatusDirect(id, st, ev) {
     if (ev) ev.stopPropagation();
     const it = items.find(x => x.id === id);
     if (!it) return;
+    const prevStatus = normStatus(it.status);
+    const prevOk = Number(it.okCount || 0);
+    const prevConf = Number(it.confCount || 0);
+    const prevMiss = Number(it.missCount || 0);
     if (missionMode) {
       it.status = st;
-      if (st === 4) it.okCount = Number(it.okCount || 0) + 1;
-      else if (st === 3) it.missCount = Number(it.missCount || 0) + 1;
-      else if (st === 2) it.confCount = Number(it.confCount || 0) + 1;
+      if (st === 4) it.okCount = prevOk + 1;
+      else if (st === 3) it.missCount = prevMiss + 1;
+      else if (st === 2) it.confCount = prevConf + 1;
       missionDoneIds.add(id);
+      recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: st, prevOk, prevConf, prevMiss, wasMissionDone: true });
       saveItems(true, it.group);
       renderAll();
       return;
     }
-    const cur = normStatus(it.status);
-    const next = (cur === st) ? 1 : st;
-    if (next !== cur) {
-      if (next === 4) it.okCount = Number(it.okCount || 0) + 1;
-      else if (next === 3) it.missCount = Number(it.missCount || 0) + 1;
-      else if (next === 2) it.confCount = Number(it.confCount || 0) + 1;
+    const next = (prevStatus === st) ? 1 : st;
+    if (next !== prevStatus) {
+      if (next === 4) it.okCount = prevOk + 1;
+      else if (next === 3) it.missCount = prevMiss + 1;
+      else if (next === 2) it.confCount = prevConf + 1;
     }
     it.status = next;
+    recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: next, prevOk, prevConf, prevMiss, wasMissionDone: false });
     saveItems(true, it.group);
     renderAll();
   }
