@@ -427,6 +427,24 @@
     color: var(--muted-color);
     font-size: 0.9em;
   }
+  .toc-scratch {
+    display: none;
+    width: 100%;
+    margin-top: 4px;
+    padding: 6px 8px;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1.5px dashed #0284c7;
+    border-radius: 6px;
+    font-size: calc(13.5px * var(--font-scale));
+    line-height: 1.5;
+    color: var(--text-color);
+    font-family: inherit;
+    resize: vertical;
+    min-height: 48px;
+    outline: none;
+  }
+  .toc-item.show-scratch .toc-scratch { display: block; }
+  .btn-today-toggle.active { background: #0284c7; border-color: #0284c7; color: #fff; }
   body.hide-toc-memo .toc-memo { display: none; }
   body.hide-toc-memo .toc-item.show-memo .toc-memo { display: block; }
   .status-row { display: inline-flex; gap: 8px; align-items: center; }
@@ -720,13 +738,14 @@
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 3분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
     <button class="btn" id="pendingReviewBtn" onclick="togglePendingReviewMode()" title="집중 모드 동안 본 항목 모아서 누적 복습하기 (로컬 저장, 동기화 부담 0%)">🔁 누적복습 (0)</button>
+    <button class="btn" id="todayReviewBtn" onclick="toggleTodayReviewMode()" title="추가할 때 자동 포함된 당일 복습 항목 모아서 보기">📅 당일 복습 (0)</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
   </div>
 
   <div class="container">
     <details class="toc-section" id="tocSection" open>
       <summary onclick="if(!event.target.closest('.toc-sum-label')) event.preventDefault();"><span class="toc-sum-label">📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</span></summary>
-      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>Enter</b> 답안 수정 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 제목수정 · <b>5</b> 형광펜 · <b>0</b> 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 학습복귀</div>
+      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>Enter</b> (가려짐)임시풀이/(펼침)답안수정 · <b>Shift+Space</b> 비교 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 제목수정 · <b>5</b> 형광펜 · <b>0</b> 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 복귀/접기</div>
       <ul class="toc-list" id="tocList"></ul>
       <div id="tocMoreWrap" style="display:none;margin-top:10px;gap:8px;justify-content:center;flex-wrap:wrap;"></div>
     </details>
@@ -757,6 +776,9 @@
         <div class="chip-group" id="itemPosChips">
           <button type="button" class="btn active" data-bpos="top" onclick="selectBulkPos('top')">⬆️ 맨 위에 추가</button>
           <button type="button" class="btn" data-bpos="bottom" onclick="selectBulkPos('bottom')">⬇️ 맨 아래에 추가</button>
+        </div>
+        <div style="margin-top:6px;">
+          <button type="button" class="btn btn-today-toggle active" data-today-toggle="1" onclick="toggleAddToTodayDefault()">✅ 당일 복습에도 자동 추가</button>
         </div>
       </div>
       <div id="itemMoveWrap" style="display:none;">
@@ -846,6 +868,9 @@
       <div class="chip-group" id="bulkPosChips">
         <button type="button" class="btn active" data-bpos="top" onclick="selectBulkPos('top')">⬆️ 맨 위에 추가</button>
         <button type="button" class="btn" data-bpos="bottom" onclick="selectBulkPos('bottom')">⬇️ 맨 아래에 추가</button>
+      </div>
+      <div style="margin-top:6px;">
+        <button type="button" class="btn btn-today-toggle active" data-today-toggle="1" onclick="toggleAddToTodayDefault()">✅ 당일 복습에도 자동 추가</button>
       </div>
 
       <label class="form-label">내용 붙여넣기 (한 줄당 1문제)</label>
@@ -1531,10 +1556,59 @@
       return;
     }
     pendingReviewMode = !pendingReviewMode;
+    if (pendingReviewMode) todayReviewMode = false;
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
+    refreshTodayBtn();
     renderAll();
     showToast(pendingReviewMode ? `🔁 누적복습 시작 (${pendingReviewIds.size}건) — 다시 체크하면 목록에서 빠집니다.` : '누적복습 보기를 종료했습니다.');
+  }
+
+  const TODAY_REVIEW_KEY = 'std_review_today_ids_v1';
+  const ADD_TODAY_DEF_KEY = 'std_review_add_today_def_v1';
+  let todayReviewIds = new Set();
+  let todayReviewMode = false;
+  let addToTodayDefault = true;
+  try {
+    const rawToday = JSON.parse(localStorage.getItem(TODAY_REVIEW_KEY) || '[]');
+    if (Array.isArray(rawToday)) todayReviewIds = new Set(rawToday);
+    const rawDef = localStorage.getItem(ADD_TODAY_DEF_KEY);
+    if (rawDef === '0') addToTodayDefault = false;
+  } catch (e) {}
+  function saveTodayIds() {
+    try { localStorage.setItem(TODAY_REVIEW_KEY, JSON.stringify(Array.from(todayReviewIds))); } catch (e) {}
+  }
+  function refreshTodayToggleUI() {
+    document.querySelectorAll('[data-today-toggle]').forEach(b => {
+      b.classList.toggle('active', addToTodayDefault);
+      b.textContent = addToTodayDefault ? '✅ 당일 복습에도 자동 추가' : '⬜ 당일 복습 자동 추가 해제됨';
+    });
+  }
+  function toggleAddToTodayDefault() {
+    addToTodayDefault = !addToTodayDefault;
+    try { localStorage.setItem(ADD_TODAY_DEF_KEY, addToTodayDefault ? '1' : '0'); } catch (e) {}
+    refreshTodayToggleUI();
+  }
+  function refreshTodayBtn() {
+    const b = document.getElementById('todayReviewBtn');
+    if (!b) return;
+    const cnt = todayReviewIds.size;
+    b.classList.toggle('active', todayReviewMode);
+    b.textContent = todayReviewMode ? `📅 당일 복습 중 (${cnt})` : `📅 당일 복습 (${cnt})`;
+    b.style.opacity = (cnt > 0 || todayReviewMode) ? '1' : '0.6';
+  }
+  function toggleTodayReviewMode() {
+    if (!todayReviewMode && todayReviewIds.size === 0) {
+      showToast('당일 복습할 항목이 없습니다. 새 항목 추가 시 자동으로 담깁니다.');
+      return;
+    }
+    todayReviewMode = !todayReviewMode;
+    if (todayReviewMode) pendingReviewMode = false;
+    renderLimit = PAGE_SIZE;
+    refreshPendingBtn();
+    refreshTodayBtn();
+    renderAll();
+    showToast(todayReviewMode ? `📅 당일 복습 시작 (${todayReviewIds.size}건) — 체크하면 목록에서 빠집니다.` : '당일 복습 보기를 종료했습니다.');
   }
 
   function setStatusDirect(id, st, ev) {
@@ -1551,6 +1625,11 @@
       else if (st === 3) it.missCount = prevMiss + 1;
       else if (st === 2) it.confCount = prevConf + 1;
       missionDoneIds.add(id);
+      if (todayReviewMode) {
+        todayReviewIds.delete(id);
+        saveTodayIds();
+        refreshTodayBtn();
+      }
       if (pendingReviewMode) {
         pendingReviewIds.delete(id);
         savePendingIds();
@@ -1570,6 +1649,11 @@
       else if (next === 2) it.confCount = prevConf + 1;
     }
     it.status = next;
+    if (todayReviewMode) {
+      todayReviewIds.delete(id);
+      saveTodayIds();
+      refreshTodayBtn();
+    }
     if (pendingReviewMode) {
       pendingReviewIds.delete(id);
       savePendingIds();
@@ -1591,6 +1675,7 @@
       item.classList.add('show-memo');
     } else {
       item.classList.toggle('show-memo');
+      if (!item.classList.contains('show-memo')) item.classList.remove('show-scratch');
     }
     const btn = item.querySelector('.mini-ans-btn');
     if (btn) btn.classList.toggle('active', item.classList.contains('show-memo'));
@@ -1655,6 +1740,7 @@
 
     // 대영역/세부영역/시험유형/누적복습 필터된 목록 기준 카운트 계산
     const inScope = ordered.filter(it => {
+      if (todayReviewMode) return todayReviewIds.has(it.id);
       if (pendingReviewMode) {
         const st = normStatus(it.status);
         return pendingReviewIds.has(it.id) && (st === 3 || st === 2);
@@ -1685,7 +1771,7 @@
     const visible = inScope.filter(it => {
       if (missionMode && missionDoneIds.has(it.id)) return false;
       const st = normStatus(it.status);
-      if (!pendingReviewMode) {
+      if (!pendingReviewMode && !todayReviewMode) {
         if (statusFilter === '1' && st !== 1) return false;
         if (statusFilter === '4' && st !== 4) return false;
         if (statusFilter === '2' && st !== 2) return false;
@@ -1699,12 +1785,13 @@
       return true;
     });
 
-    if (pendingReviewMode) {
-      // 누적복습 정렬: ❌(3) 먼저, 그다음 🔺(2) · 같은 상태 내에서는 취약 가중치((미암기×2)+헷갈림) 높은 순
+    if (pendingReviewMode || todayReviewMode) {
+      // 누적복습/당일복습 정렬: ❌(3) 먼저, 🔺(2), 📘(1), ⭕(4) · 같은 상태 내에서는 취약 가중치((미암기×2)+헷갈림) 높은 순
+      const rank = (s) => s === 3 ? 0 : (s === 2 ? 1 : (s === 1 ? 2 : 3));
       visible.sort((a, b) => {
-        const sa = normStatus(a.status);
-        const sb = normStatus(b.status);
-        if (sa !== sb) return (sa === 3 ? -1 : 1);
+        const ra = rank(normStatus(a.status));
+        const rb = rank(normStatus(b.status));
+        if (ra !== rb) return ra - rb;
         return weakScoreItem(b) - weakScoreItem(a);
       });
     }
@@ -1746,6 +1833,7 @@
               <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${it.title}${weakBadgeItem(it)}
             </div>
             ${issueHtml}
+            <textarea class="toc-scratch" rows="2" placeholder="✍️ 내 풀이 임시 입력 (저장·동기화 안 됨 · Enter로 정답 비교 · Shift+Enter 줄바꿈)"></textarea>
             <div class="toc-memo" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
           </div>
           <div class="toc-ctrl-bar">
@@ -2028,8 +2116,13 @@
       const newIt = { id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 1, ...data };
       if (bulkPos === 'bottom') items.push(newIt);
       else items.unshift(newIt);
+      if (addToTodayDefault) {
+        todayReviewIds.add(newIt.id);
+        saveTodayIds();
+        refreshTodayBtn();
+      }
       saveItems(true, data.group);
-      showToast(`✅ 새 항목이 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가되었습니다.`);
+      showToast(`✅ 새 항목이 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가되었습니다${addToTodayDefault ? ' (+당일 복습)' : ''}.`);
     }
     closeItemModal();
     renderSubBar();
@@ -2653,12 +2746,17 @@
         };
       }
       items = (bulkPos === 'bottom') ? items.concat(newItems) : newItems.concat(items);
+      if (addToTodayDefault) {
+        newItems.forEach(it => todayReviewIds.add(it.id));
+        saveTodayIds();
+        refreshTodayBtn();
+      }
       touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
       await saveItemsNow(true);
       closeBulkAddModal();
       renderSubBar();
       renderAll();
-      showToast(`✅ ${arr.length}건 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가 및 저장 완료!`);
+      showToast(`✅ ${arr.length}건 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가 및 저장 완료${addToTodayDefault ? ' (+당일 복습)' : ''}!`);
     } finally {
       isBulkAdding = false;
     }
@@ -2902,10 +3000,12 @@
       curBytes += b;
     }
     const groupPendingIds = [];
+    const groupTodayIds = [];
     const gIdSet = new Set(gItems.map(x => x.id));
     pendingReviewIds.forEach(pid => { if (gIdSet.has(pid)) groupPendingIds.push(pid); });
+    todayReviewIds.forEach(tid => { if (gIdSet.has(tid)) groupTodayIds.push(tid); });
     const lastFn = chunkFileName(baseName, partIdx++);
-    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, pendingIds: groupPendingIds, items: bucket }) };
+    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, pendingIds: groupPendingIds, todayIds: groupTodayIds, items: bucket }) };
     names.push(lastFn);
     // 이전에 더 많은 파트로 쪼개져 있었으면 남는 옛날 파트 자동 정리(null)
     const prev = remotePartFilesByGroup[groupName] || [];
@@ -3034,6 +3134,8 @@
       let hasNewSplit = false;
       let hasPendingField = false;
       const remotePendingSet = new Set();
+      let hasTodayField = false;
+      const remoteTodaySet = new Set();
       const merged = [];
       const seenIds = new Set();
       let maxRemoteTs = 0;
@@ -3069,6 +3171,10 @@
               if (Array.isArray(rem.pendingIds)) {
                 hasPendingField = true;
                 rem.pendingIds.forEach(pid => { if (pid) remotePendingSet.add(pid); });
+              }
+              if (Array.isArray(rem.todayIds)) {
+                hasTodayField = true;
+                rem.todayIds.forEach(tid => { if (tid) remoteTodaySet.add(tid); });
               }
               maxRemoteTs = Math.max(maxRemoteTs, Number(rem.updatedAt || 0));
             } catch (e) { parseErrors++; console.warn('Gist parse error:', fn, e); }
@@ -3113,6 +3219,11 @@
           pendingReviewIds = remotePendingSet;
           savePendingIds();
           refreshPendingBtn();
+        }
+        if (hasTodayField) {
+          todayReviewIds = remoteTodaySet;
+          saveTodayIds();
+          refreshTodayBtn();
         }
         lastSavedTs = maxRemoteTs || Date.now();
         dirtyGroups.clear();
@@ -3167,6 +3278,27 @@
     const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
     const isTyping = (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable));
     const openModal = document.querySelector('.modal-backdrop.show');
+    // 임시 풀이 입력 칸 안에서 Enter (Shift+Enter는 줄바꿈) 또는 Shift+Space → 즉시 정답 펼쳐 비교
+    if (ev.target && ev.target.classList && ev.target.classList.contains('toc-scratch')) {
+      if ((ev.key === 'Enter' && !ev.shiftKey) || (ev.shiftKey && ev.key === ' ')) {
+        ev.preventDefault();
+        const itemEl = ev.target.closest('.toc-item');
+        if (itemEl && document.body.classList.contains('hide-toc-memo')) {
+          itemEl.classList.add('show-memo');
+          const ab = itemEl.querySelector('.mini-ans-btn');
+          if (ab) ab.classList.add('active');
+        }
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.target.blur();
+          if (itemEl) {
+            const list = getTocItems();
+            const idx = list.indexOf(itemEl);
+            if (idx >= 0) setKbdFocusByIndex(idx, false);
+          }
+        }
+        return;
+      }
+    }
     if (ev.key === 'Escape') {
       if (openModal) {
         ev.preventDefault();
@@ -3192,11 +3324,13 @@
         showToast('📚 학습 모드로 돌아왔습니다 (↑/↓ 이동 · Space 답안)', 1800);
         return;
       }
-      if (kbdFocusId && document.body.classList.contains('hide-toc-memo')) {
-        const curEl = document.querySelector(`.toc-item[data-id="${kbdFocusId}"].show-memo`);
-        if (curEl) {
+      if (kbdFocusId) {
+        const curEl = document.querySelector(`.toc-item[data-id="${kbdFocusId}"]`);
+        const memoShown = curEl && document.body.classList.contains('hide-toc-memo') && curEl.classList.contains('show-memo');
+        const scratchShown = curEl && curEl.classList.contains('show-scratch');
+        if (memoShown || scratchShown) {
           ev.preventDefault();
-          curEl.classList.remove('show-memo');
+          curEl.classList.remove('show-memo', 'show-scratch');
           const ab = curEl.querySelector('.mini-ans-btn');
           if (ab) ab.classList.remove('active');
           return;
@@ -3244,11 +3378,15 @@
       const cur = ensureKbdFocus();
       if (!cur) return;
       const itemEl = cur.el;
-      if (document.body.classList.contains('hide-toc-memo') && !itemEl.classList.contains('show-memo')) {
-        itemEl.classList.add('show-memo');
-        const ansBtn = itemEl.querySelector('.mini-ans-btn');
-        if (ansBtn) ansBtn.classList.add('active');
+      const memoHidden = document.body.classList.contains('hide-toc-memo') && !itemEl.classList.contains('show-memo');
+      if (memoHidden) {
+        // 답안이 가려진 상태에서 Enter → 문제풀이용 임시 입력 칸 열기 (저장·동기화 X)
+        itemEl.classList.add('show-scratch');
+        const sc = itemEl.querySelector('.toc-scratch');
+        if (sc) sc.focus();
+        return;
       }
+      // 답안이 펼쳐진 상태에서 Enter → 목차 답안 수정 모드 진입
       const memoEl = itemEl.querySelector('.toc-memo');
       if (memoEl) {
         memoEl.focus();
@@ -3313,6 +3451,8 @@
     syncTopBarPadding();
     refreshSyncBtn();
     refreshPendingBtn();
+    refreshTodayBtn();
+    refreshTodayToggleUI();
     // IndexedDB 대영역별 분리 로드 (없으면 구버전 단일 키에서 자동 마이그레이션)
     let hasSplitIdb = false;
     const loadedFromSplit = [];
