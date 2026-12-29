@@ -741,6 +741,21 @@
       <label class="form-label">시험 유형 (선택 — 지재법은 사례 전용)</label>
       <div class="chip-group" id="modalTypeChips"></div>
 
+      <div id="itemPosWrap">
+        <label class="form-label">추가 위치</label>
+        <div class="chip-group" id="itemPosChips">
+          <button type="button" class="btn active" data-bpos="top" onclick="selectBulkPos('top')">⬆️ 맨 위에 추가</button>
+          <button type="button" class="btn" data-bpos="bottom" onclick="selectBulkPos('bottom')">⬇️ 맨 아래에 추가</button>
+        </div>
+      </div>
+      <div id="itemMoveWrap" style="display:none;">
+        <label class="form-label">위치 이동 (즉시 적용)</label>
+        <div class="chip-group">
+          <button type="button" class="btn" onclick="moveEditingItem('top')">⬆️ 맨 위로 이동</button>
+          <button type="button" class="btn" onclick="moveEditingItem('bottom')">⬇️ 맨 아래로 이동</button>
+        </div>
+      </div>
+
       <label class="form-label">제목 (필수)</label>
       <input type="text" id="itemTitleInput" class="form-input" placeholder="예: 위법수집증거 배제법칙">
 
@@ -1882,6 +1897,11 @@
     document.getElementById('itemMemoInput').value = '';
     document.getElementById('itemSourceInput').value = '';
     document.getElementById('itemBodyInput').value = '';
+    const posWrap = document.getElementById('itemPosWrap');
+    if (posWrap) posWrap.style.display = 'block';
+    const moveWrap = document.getElementById('itemMoveWrap');
+    if (moveWrap) moveWrap.style.display = 'none';
+    selectBulkPos(bulkPos);
     resetModalCounts();
     document.getElementById('itemModalMsg').textContent = '';
     document.getElementById('itemModal').classList.add('show');
@@ -1892,6 +1912,10 @@
     const it = items.find(x => x.id === id);
     if (!it) return;
     editingItemId = id;
+    const posWrap = document.getElementById('itemPosWrap');
+    if (posWrap) posWrap.style.display = 'none';
+    const moveWrap = document.getElementById('itemMoveWrap');
+    if (moveWrap) moveWrap.style.display = 'block';
     document.getElementById('itemModalTitle').textContent = '📝 복습 항목 정보 수정';
     modalType = normType(it.type);
     selectModalGroup(it.group || '형사');
@@ -1907,6 +1931,21 @@
     document.getElementById('itemMissCountInput').value = Math.max(0, Number(it.missCount || 0));
     document.getElementById('itemModalMsg').textContent = '';
     document.getElementById('itemModal').classList.add('show');
+  }
+
+  function moveEditingItem(pos) {
+    if (!editingItemId) return;
+    const idx = items.findIndex(x => x.id === editingItemId);
+    if (idx < 0) return;
+    const [it] = items.splice(idx, 1);
+    if (pos === 'bottom') items.push(it);
+    else items.unshift(it);
+    shuffledOrder = null;
+    weakSort = false;
+    const wb = document.getElementById('weakSortBtn'); if (wb) wb.classList.remove('active');
+    saveItems(true, it.group);
+    renderAll();
+    showToast(pos === 'bottom' ? '⬇️ 맨 아래로 이동했습니다.' : '⬆️ 맨 위로 이동했습니다.');
   }
 
   function closeItemModal() { document.getElementById('itemModal').classList.remove('show'); }
@@ -1944,9 +1983,11 @@
       saveItems(true, data.group);
       showToast('✅ 항목이 수정되었습니다.');
     } else {
-      items.unshift({ id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 1, ...data });
+      const newIt = { id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 1, ...data };
+      if (bulkPos === 'bottom') items.push(newIt);
+      else items.unshift(newIt);
       saveItems(true, data.group);
-      showToast('✅ 새 항목이 추가되었습니다.');
+      showToast(`✅ 새 항목이 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가되었습니다.`);
     }
     closeItemModal();
     renderSubBar();
@@ -2382,7 +2423,7 @@
   function selectBulkPos(pos) {
     bulkPos = (pos === 'bottom') ? 'bottom' : 'top';
     try { localStorage.setItem('std_review_bulk_pos_v1', bulkPos); } catch (e) {}
-    document.querySelectorAll('#bulkPosChips [data-bpos]').forEach(b => b.classList.toggle('active', b.getAttribute('data-bpos') === bulkPos));
+    document.querySelectorAll('#bulkPosChips [data-bpos], #itemPosChips [data-bpos]').forEach(b => b.classList.toggle('active', b.getAttribute('data-bpos') === bulkPos));
   }
   function openBulkAddModal() {
     const defGrp = currentGroup === 'ALL' ? '형사' : currentGroup;
