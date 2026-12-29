@@ -1685,11 +1685,13 @@
     const visible = inScope.filter(it => {
       if (missionMode && missionDoneIds.has(it.id)) return false;
       const st = normStatus(it.status);
-      if (statusFilter === '1' && st !== 1) return false;
-      if (statusFilter === '4' && st !== 4) return false;
-      if (statusFilter === '2' && st !== 2) return false;
-      if (statusFilter === '3' && st !== 3) return false;
-      if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      if (!pendingReviewMode) {
+        if (statusFilter === '1' && st !== 1) return false;
+        if (statusFilter === '4' && st !== 4) return false;
+        if (statusFilter === '2' && st !== 2) return false;
+        if (statusFilter === '3' && st !== 3) return false;
+        if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      }
       if (q) {
         const blob = `${it.group} ${it.sub || ''} ${it.type || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
         if (!blob.includes(q)) return false;
@@ -2899,8 +2901,11 @@
       bucket.push(it);
       curBytes += b;
     }
+    const groupPendingIds = [];
+    const gIdSet = new Set(gItems.map(x => x.id));
+    pendingReviewIds.forEach(pid => { if (gIdSet.has(pid)) groupPendingIds.push(pid); });
     const lastFn = chunkFileName(baseName, partIdx++);
-    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, items: bucket }) };
+    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, pendingIds: groupPendingIds, items: bucket }) };
     names.push(lastFn);
     // 이전에 더 많은 파트로 쪼개져 있었으면 남는 옛날 파트 자동 정리(null)
     const prev = remotePartFilesByGroup[groupName] || [];
@@ -3027,6 +3032,8 @@
       const d = await res.json();
       const files = d.files || {};
       let hasNewSplit = false;
+      let hasPendingField = false;
+      const remotePendingSet = new Set();
       const merged = [];
       const seenIds = new Set();
       let maxRemoteTs = 0;
@@ -3058,6 +3065,10 @@
                 rem.items.forEach(it => {
                   if (it && it.id && !seenIds.has(it.id)) { seenIds.add(it.id); merged.push(it); }
                 });
+              }
+              if (Array.isArray(rem.pendingIds)) {
+                hasPendingField = true;
+                rem.pendingIds.forEach(pid => { if (pid) remotePendingSet.add(pid); });
               }
               maxRemoteTs = Math.max(maxRemoteTs, Number(rem.updatedAt || 0));
             } catch (e) { parseErrors++; console.warn('Gist parse error:', fn, e); }
@@ -3098,6 +3109,11 @@
       const localTs = lastSavedTs || Number(localStorage.getItem(REVIEW_UPDATED_KEY) || 0);
       if (manual || maxRemoteTs > localTs) {
         items = merged;
+        if (hasPendingField) {
+          pendingReviewIds = remotePendingSet;
+          savePendingIds();
+          refreshPendingBtn();
+        }
         lastSavedTs = maxRemoteTs || Date.now();
         dirtyGroups.clear();
         clearTimeout(syncTimer);
