@@ -727,8 +727,7 @@
     <button class="btn" onclick="shuffleOrder()">🔀 섞기</button>
     <button class="btn" id="weakSortBtn" onclick="toggleWeakSort()">🔥 취약순</button>
     <button class="btn" onclick="resetOrder()">↺ 원순서</button>
-    <button class="btn" id="toggleAllBodyBtn" onclick="toggleAllBody()">📖 본문 전체 열기</button>
-    <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 보이기</button>
+    <button class="btn" id="toggleAllRevealBtn" onclick="toggleAllReveal()">👁️ 답안/본문 전체 열기</button>
     <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
     <button class="btn btn-danger" onclick="deleteCurrentScope()" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
     <button class="btn" id="undoAllBtn" onclick="undoLastAction()" disabled style="opacity:0.45;" title="삭제 · 수정 · 형광펜 최근 작업부터 되돌리기 (단축키: 0)">↩️ 실행 취소</button>
@@ -1684,7 +1683,8 @@
     if (!item) return;
     if (!document.body.classList.contains('hide-toc-memo')) {
       document.body.classList.add('hide-toc-memo');
-      document.getElementById('toggleTocMemoBtn').textContent = '📝 목차 답안 보이기';
+      const tb = document.getElementById('toggleAllRevealBtn');
+      if (tb) tb.textContent = '👁️ 답안/본문 전체 열기';
       item.classList.add('show-memo');
     } else {
       item.classList.toggle('show-memo');
@@ -1706,18 +1706,23 @@
     }
   }
 
-  function toggleAllBody() {
-    allBodyOpen = !allBodyOpen;
-    if (allBodyOpen) items.forEach(it => openCardIds.add(it.id));
-    else openCardIds.clear();
-    document.getElementById('toggleAllBodyBtn').textContent = allBodyOpen ? '📖 본문 전체 닫기' : '📖 본문 전체 열기';
+  function toggleAllReveal() {
+    const isCurrentlyHidden = document.body.classList.contains('hide-toc-memo') || !allBodyOpen;
+    if (isCurrentlyHidden) {
+      document.body.classList.remove('hide-toc-memo');
+      allBodyOpen = true;
+      items.forEach(it => openCardIds.add(it.id));
+    } else {
+      document.body.classList.add('hide-toc-memo');
+      allBodyOpen = false;
+      openCardIds.clear();
+    }
+    const b = document.getElementById('toggleAllRevealBtn');
+    if (b) b.textContent = isCurrentlyHidden ? '🙈 답안/본문 전체 접기' : '👁️ 답안/본문 전체 열기';
     renderAll();
   }
-
-  function toggleTocMemoVisibility() {
-    const hidden = document.body.classList.toggle('hide-toc-memo');
-    document.getElementById('toggleTocMemoBtn').textContent = hidden ? '📝 목차 답안 보이기' : '📝 목차 답안 숨기기';
-  }
+  function toggleAllBody() { toggleAllReveal(); }
+  function toggleTocMemoVisibility() { toggleAllReveal(); }
 
   function openAndScroll(id, ev) {
     if (editMode || hlMode) { if (ev) ev.preventDefault(); return; }
