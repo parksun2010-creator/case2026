@@ -1783,6 +1783,7 @@
 
   function openAndScroll(id, ev) {
     if (editMode || hlMode) { if (ev) ev.preventDefault(); return; }
+    selectTocFocus(id);
     lastOpenedId = id;
     openCardIds.add(id);
     const card = document.getElementById(id);
@@ -1901,8 +1902,9 @@
       const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
       const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
       const issueHtml = it.issue ? `<div class="toc-issue editable" data-id="${it.id}" data-field="issue" ${editAttr}>📌 ${it.issue}</div>` : '';
+      const jumpBtnHtml = q ? `<button type="button" class="mini-ans-btn" title="검색을 풀고 원순서의 이 위치로 이동" onclick="jumpToOriginalPos('${it.id}', event)">📍 위치</button>` : '';
       return `
-        <li class="toc-item ${stCls}" data-id="${it.id}">
+        <li class="toc-item ${stCls}" data-id="${it.id}" onclick="selectTocFocus('${it.id}')">
           <div class="toc-link-wrap">
             <div class="toc-title-link editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
               <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${it.title}${weakBadgeItem(it)}
@@ -1912,6 +1914,7 @@
             <div class="toc-memo" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
           </div>
           <div class="toc-ctrl-bar">
+            ${jumpBtnHtml}
             <button class="mini-ans-btn" onclick="toggleSingleTocMemo('${it.id}', event)">👁️ 답안</button>
             ${statusRowHtml(it.id, st)}
           </div>
@@ -3317,6 +3320,59 @@
       if (manual && msg) msg.textContent = '⚠️ ' + e.message;
       showSyncErrorBanner(e.message);
     }
+  }
+
+  function selectTocFocus(id) {
+    if (!id) return;
+    kbdFocusId = id;
+    document.querySelectorAll('#tocList .toc-item.kbd-focus').forEach(el => el.classList.remove('kbd-focus'));
+    const el = document.querySelector(`#tocList .toc-item[data-id="${id}"]`);
+    if (el) el.classList.add('kbd-focus');
+  }
+  function jumpToOriginalPos(id, ev) {
+    if (ev) ev.stopPropagation();
+    const inp = document.getElementById('searchInput');
+    const clr = document.getElementById('searchClearBtn');
+    if (inp) { inp.value = ''; inp.blur(); }
+    if (clr) clr.style.display = 'none';
+    clearTimeout(searchTimer);
+    shuffledOrder = null;
+    weakSort = false;
+    statusFilter = 'ALL';
+    pendingReviewMode = false;
+    todayReviewMode = false;
+    missionMode = false;
+    syncFilterButtonsUI();
+    refreshNeedBtnUI();
+    refreshOrderToggleBtn();
+    refreshPendingBtn();
+    refreshTodayBtn();
+    saveFilterState();
+    // 원순서에서 해당 항목의 실제 인덱스를 찾아 페이지네이션 자동 확장
+    const inScope = items.filter(it => {
+      if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
+      if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
+        const s = (it.sub || '').trim();
+        if (currentSub === '__NONE__' ? s !== '' : s !== currentSub) return false;
+      }
+      if (currentType !== 'ALL') {
+        const tp = normType(it.type);
+        if (currentType === '__NONE__' ? tp !== '' : tp !== currentType) return false;
+      }
+      return true;
+    });
+    const targetIdx = inScope.findIndex(x => x.id === id);
+    if (targetIdx >= 0) renderLimit = Math.max(PAGE_SIZE, Math.ceil((targetIdx + 5) / PAGE_SIZE) * PAGE_SIZE);
+    renderAll();
+    setTimeout(() => {
+      const list = getTocItems();
+      const liIdx = list.findIndex(el => el.getAttribute('data-id') === id);
+      if (liIdx >= 0) {
+        const el = setKbdFocusByIndex(liIdx, false);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 30);
+    showToast('📍 원순서의 해당 위치로 이동했습니다!');
   }
 
   let kbdFocusId = null;
