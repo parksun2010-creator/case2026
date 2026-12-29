@@ -1508,10 +1508,19 @@
     b.textContent = pendingReviewMode ? `🔁 누적복습 중 (${cnt})` : `🔁 누적복습 (${cnt})`;
     b.style.opacity = (cnt > 0 || pendingReviewMode) ? '1' : '0.6';
   }
-  function markPendingIfFocus(id) {
+  function markPendingIfFocus(id, newSt = null) {
     if (!focusSyncMode || pendingReviewMode || !id) return;
-    if (!pendingReviewIds.has(id)) {
-      pendingReviewIds.add(id);
+    const it = items.find(x => x.id === id);
+    const st = newSt !== null ? newSt : (it ? normStatus(it.status) : 1);
+    // 누적복습은 ❌(3)·🔺(2)만 포함 (⭕ 완료는 제외)
+    if (st === 3 || st === 2) {
+      if (!pendingReviewIds.has(id)) {
+        pendingReviewIds.add(id);
+        savePendingIds();
+        refreshPendingBtn();
+      }
+    } else if (st === 4 && pendingReviewIds.has(id)) {
+      pendingReviewIds.delete(id);
       savePendingIds();
       refreshPendingBtn();
     }
@@ -1536,19 +1545,19 @@
     const prevOk = Number(it.okCount || 0);
     const prevConf = Number(it.confCount || 0);
     const prevMiss = Number(it.missCount || 0);
-    if (pendingReviewMode) {
-      pendingReviewIds.delete(id);
-      savePendingIds();
-      refreshPendingBtn();
-    } else {
-      markPendingIfFocus(id);
-    }
     if (missionMode) {
       it.status = st;
       if (st === 4) it.okCount = prevOk + 1;
       else if (st === 3) it.missCount = prevMiss + 1;
       else if (st === 2) it.confCount = prevConf + 1;
       missionDoneIds.add(id);
+      if (pendingReviewMode) {
+        pendingReviewIds.delete(id);
+        savePendingIds();
+        refreshPendingBtn();
+      } else {
+        markPendingIfFocus(id, st);
+      }
       recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: st, prevOk, prevConf, prevMiss, wasMissionDone: true });
       saveItems(true, it.group);
       renderAll();
@@ -1561,6 +1570,13 @@
       else if (next === 2) it.confCount = prevConf + 1;
     }
     it.status = next;
+    if (pendingReviewMode) {
+      pendingReviewIds.delete(id);
+      savePendingIds();
+      refreshPendingBtn();
+    } else {
+      markPendingIfFocus(id, next);
+    }
     recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: next, prevOk, prevConf, prevMiss, wasMissionDone: false });
     saveItems(true, it.group);
     renderAll();
@@ -1639,7 +1655,10 @@
 
     // 대영역/세부영역/시험유형/누적복습 필터된 목록 기준 카운트 계산
     const inScope = ordered.filter(it => {
-      if (pendingReviewMode) return pendingReviewIds.has(it.id);
+      if (pendingReviewMode) {
+        const st = normStatus(it.status);
+        return pendingReviewIds.has(it.id) && (st === 3 || st === 2);
+      }
       if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
       if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
         const s = (it.sub || '').trim();
@@ -1677,6 +1696,16 @@
       }
       return true;
     });
+
+    if (pendingReviewMode) {
+      // 누적복습 정렬: ❌(3) 먼저, 그다음 🔺(2) · 같은 상태 내에서는 취약 가중치((미암기×2)+헷갈림) 높은 순
+      visible.sort((a, b) => {
+        const sa = normStatus(a.status);
+        const sb = normStatus(b.status);
+        if (sa !== sb) return (sa === 3 ? -1 : 1);
+        return weakScoreItem(b) - weakScoreItem(a);
+      });
+    }
 
     document.getElementById('visibleCount').textContent = visible.length;
     const tocList = document.getElementById('tocList');
@@ -2763,6 +2792,17 @@
     clearTimeout(syncTimer);
     syncTimer = null;
     if (focusSyncMode) {
+      // 원순서(아직 안 섞인 상태)일 때만 자동 섞기, 이미 섞여 있으면 그대로 유지
+      if (!shuffledOrder) {
+        const ids = items.map(it => it.id);
+        for (let i = ids.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        shuffledOrder = ids;
+        renderLimit = PAGE_SIZE;
+        renderAll();
+      }
       clearInterval(focusBackupTimer);
       focusBackupTimer = setInterval(() => {
         if (dirtyGroups.size > 0 && Date.now() >= syncNextAllowedTs && !isCloudPushing && (Date.now() - lastPushAttemptTs) >= (FOCUS_BACKUP_MS - 10000)) {
