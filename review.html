@@ -722,20 +722,17 @@
     <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')">⭕ 완료 (<span id="masteredCount">0</span>)</button>
     <button class="btn btn-warn" id="filterConfusedBtn" onclick="setStatusFilter('2')">🔺 헷갈림 (<span id="confusedCount">0</span>)</button>
     <button class="btn btn-danger" id="filterMissedBtn" onclick="setStatusFilter('3')">❌ 미암기 (<span id="missedCount">0</span>)</button>
-    <button class="btn btn-mix" id="filterNeedBtn" onclick="setStatusFilter('23')">🔥 헷갈림+미암기 (<span id="needCount">0</span>)</button>
+    <button class="btn btn-mix" id="filterNeedBtn" onclick="cycleNeedFilter()" title="1회: 헷갈림+미암기 / 2회: 취약순 정렬 / 3회: 해제">🔺❌ (<span id="needCount">0</span>) → 취약순</button>
     <button class="btn btn-mission" id="missionBtn" onclick="toggleMissionMode()">🎯 복습 시작</button>
-    <button class="btn" onclick="shuffleOrder()">🔀 섞기</button>
-    <button class="btn" id="weakSortBtn" onclick="toggleWeakSort()">🔥 취약순</button>
-    <button class="btn" onclick="resetOrder()">↺ 원순서</button>
-    <button class="btn" id="toggleAllRevealBtn" onclick="toggleAllReveal()">👁️ 답안/본문 전체 열기</button>
-    <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
-    <button class="btn btn-danger" onclick="deleteCurrentScope()" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
-    <button class="btn" id="undoAllBtn" onclick="undoLastAction()" disabled style="opacity:0.45;" title="삭제 · 수정 · 형광펜 최근 작업부터 되돌리기 (단축키: 0)">↩️ 실행 취소</button>
-    <button class="btn" id="statusLogBtn" onclick="openStatusLogModal()" title="이 기기에서 누른 O/△/X 최근 기록 확인 및 되돌리기">🕘 이력</button>
-    <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 3분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
     <button class="btn" id="pendingReviewBtn" onclick="togglePendingReviewMode()" title="집중 모드 동안 본 항목 모아서 누적 복습하기 (로컬 저장, 동기화 부담 0%)">🔁 누적복습 (0)</button>
     <button class="btn" id="todayReviewBtn" onclick="toggleTodayReviewMode()" title="추가할 때 자동 포함된 당일 복습 항목 모아서 보기">📅 당일 복습 (0)</button>
+    <button class="btn" id="orderToggleBtn" onclick="toggleOrderMode()" title="눌러서 섞기 ↔ 원순서 전환">🔀 섞기</button>
+    <button class="btn" id="toggleAllRevealBtn" onclick="toggleAllReveal()">👁️ 답안/본문 전체 열기</button>
+    <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 일괄 추가 · 백업 · 영역 삭제">📥 일괄 추가</button>
+    <button class="btn" id="undoAllBtn" onclick="undoLastAction()" disabled style="opacity:0.45;" title="삭제 · 수정 · 형광펜 최근 작업부터 되돌리기 (단축키: 0)">↩️ 실행 취소</button>
+    <button class="btn" id="statusLogBtn" onclick="openStatusLogModal()" title="이 기기에서 누른 O/△/X 최근 기록 확인 및 되돌리기">🕘 이력</button>
+    <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
   </div>
 
@@ -874,7 +871,10 @@
       <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="debouncedBulkPreview()" placeholder="예시:&#10;[형사 / 형법 / 사례]&#10;예비죄 중지미수 준용 여부 // (소극) 양형으로 해결&#10;&#10;[민법 / 선택]&#10;채권자취소권의 제척기간 // 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법 / 기록]&#10;처분의 개념 // 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
       <div id="bulkMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
-        <button class="btn" style="margin-right:auto;" onclick="closeBulkAddModal();openBackupModal();" title="전체 데이터 JSON 백업 복사/복원">💾 백업 복사/복원</button>
+        <div style="margin-right:auto;display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn" onclick="closeBulkAddModal();openBackupModal();" title="전체 데이터 JSON 백업 복사/복원">💾 백업 복사/복원</button>
+          <button class="btn btn-danger" onclick="closeBulkAddModal();deleteCurrentScope();" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
+        </div>
         <button class="btn btn-ok" onclick="applyBulkAdd()">➕ 한 번에 추가</button>
         <button class="btn" onclick="closeBulkAddModal()">닫기</button>
       </div>
@@ -1344,13 +1344,69 @@
     bar.style.display = 'flex';
   }
 
+  function refreshNeedBtnUI(needCnt = null) {
+    const b = document.getElementById('filterNeedBtn');
+    if (!b) return;
+    const cnt = needCnt !== null ? needCnt : Number((document.getElementById('needCount') || {}).textContent || 0);
+    if (statusFilter === '23' && weakSort) {
+      b.innerHTML = `🔥 🔺❌ (<span id="needCount">${cnt}</span>) · 취약순`;
+      b.classList.add('active');
+    } else if (statusFilter === '23') {
+      b.innerHTML = `🔺❌ (<span id="needCount">${cnt}</span>) → 취약순`;
+      b.classList.add('active');
+    } else {
+      b.innerHTML = `🔺❌ (<span id="needCount">${cnt}</span>) → 취약순`;
+      b.classList.remove('active');
+    }
+  }
+  function refreshOrderToggleBtn() {
+    const b = document.getElementById('orderToggleBtn');
+    if (!b) return;
+    const isShuffled = !!shuffledOrder;
+    b.classList.toggle('active', isShuffled);
+    b.textContent = isShuffled ? '↺ 원순서' : '🔀 섞기';
+  }
+  function toggleOrderMode() {
+    if (shuffledOrder) resetOrder();
+    else shuffleOrder();
+    refreshOrderToggleBtn();
+  }
+  function cycleNeedFilter() {
+    renderLimit = PAGE_SIZE;
+    if (statusFilter !== '23') {
+      statusFilter = '23';
+      weakSort = false;
+    } else if (!weakSort) {
+      weakSort = true;
+      const arr = [...items];
+      for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+      arr.sort((a, b) => weakScoreItem(b) - weakScoreItem(a));
+      shuffledOrder = arr.map(x => x.id);
+      showToast('🔥 취약순 정렬 적용! (한 번 더 누르면 해제)');
+    } else {
+      statusFilter = 'ALL';
+      weakSort = false;
+      shuffledOrder = null;
+    }
+    const toggleBtn = (id, m) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', statusFilter === m); };
+    toggleBtn('filterAllBtn', 'ALL');
+    toggleBtn('filterLearnedBtn', '1');
+    toggleBtn('filterMasteredBtn', '4');
+    toggleBtn('filterConfusedBtn', '2');
+    toggleBtn('filterMissedBtn', '3');
+    refreshNeedBtnUI();
+    refreshOrderToggleBtn();
+    saveFilterState();
+    renderAll();
+  }
+
   function setStatusFilter(mode) {
     statusFilter = (mode === 'ALL' || statusFilter === mode) ? 'ALL' : mode;
+    if (statusFilter !== '23') weakSort = false;
     renderLimit = PAGE_SIZE;
     // 📘 학습 필터로 진입할 때는 자동으로 섞고, ↺ 원순서 버튼으로 복귀 가능
     if (statusFilter === '1') {
       weakSort = false;
-      const wb = document.getElementById('weakSortBtn'); if (wb) wb.classList.remove('active');
       const ids = items.map(it => it.id);
       for (let i = ids.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -1364,7 +1420,8 @@
     toggleBtn('filterMasteredBtn', '4');
     toggleBtn('filterConfusedBtn', '2');
     toggleBtn('filterMissedBtn', '3');
-    toggleBtn('filterNeedBtn', '23');
+    refreshNeedBtnUI();
+    refreshOrderToggleBtn();
     saveFilterState();
     renderAll();
   }
