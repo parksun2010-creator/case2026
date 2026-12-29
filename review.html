@@ -707,14 +707,15 @@
     <button class="btn" id="statusLogBtn" onclick="openStatusLogModal()" title="이 기기에서 누른 O/△/X 최근 기록 확인 및 되돌리기">🕘 이력</button>
     <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
-    <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 2분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
+    <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 3분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
+    <button class="btn" id="pendingReviewBtn" onclick="togglePendingReviewMode()" title="집중 모드 동안 본 항목 모아서 누적 복습하기 (로컬 저장, 동기화 부담 0%)">🔁 누적복습 (0)</button>
     <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
   </div>
 
   <div class="container">
     <details class="toc-section" id="tocSection" open>
       <summary onclick="if(!event.target.closest('.toc-sum-label')) event.preventDefault();"><span class="toc-sum-label">📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</span></summary>
-      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 수정 · <b>5</b> 형광펜 · <b>0</b> 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 학습복귀</div>
+      <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>Enter</b> 답안 수정 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 제목수정 · <b>5</b> 형광펜 · <b>0</b> 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 학습복귀</div>
       <ul class="toc-list" id="tocList"></ul>
       <div id="tocMoreWrap" style="display:none;margin-top:10px;gap:8px;justify-content:center;flex-wrap:wrap;"></div>
     </details>
@@ -1283,6 +1284,17 @@
   function setStatusFilter(mode) {
     statusFilter = (mode === 'ALL' || statusFilter === mode) ? 'ALL' : mode;
     renderLimit = PAGE_SIZE;
+    // 📘 학습 필터로 진입할 때는 자동으로 섞고, ↺ 원순서 버튼으로 복귀 가능
+    if (statusFilter === '1') {
+      weakSort = false;
+      const wb = document.getElementById('weakSortBtn'); if (wb) wb.classList.remove('active');
+      const ids = items.map(it => it.id);
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+      }
+      shuffledOrder = ids;
+    }
     const toggleBtn = (id, m) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', statusFilter === m); };
     toggleBtn('filterAllBtn', 'ALL');
     toggleBtn('filterLearnedBtn', '1');
@@ -1452,6 +1464,44 @@
     showToast(`↩️ [${a.titlePlain}] ${statusShortLabel(a.prevStatus)} 상태로 복구했습니다!`);
   }
 
+  const PENDING_REVIEW_KEY = 'std_review_pending_ids_v1';
+  let pendingReviewIds = new Set();
+  let pendingReviewMode = false;
+  try {
+    const rawPend = JSON.parse(localStorage.getItem(PENDING_REVIEW_KEY) || '[]');
+    if (Array.isArray(rawPend)) pendingReviewIds = new Set(rawPend);
+  } catch (e) {}
+  function savePendingIds() {
+    try { localStorage.setItem(PENDING_REVIEW_KEY, JSON.stringify(Array.from(pendingReviewIds))); } catch (e) {}
+  }
+  function refreshPendingBtn() {
+    const b = document.getElementById('pendingReviewBtn');
+    if (!b) return;
+    const cnt = pendingReviewIds.size;
+    b.classList.toggle('active', pendingReviewMode);
+    b.textContent = pendingReviewMode ? `🔁 누적복습 중 (${cnt})` : `🔁 누적복습 (${cnt})`;
+    b.style.opacity = (cnt > 0 || pendingReviewMode) ? '1' : '0.6';
+  }
+  function markPendingIfFocus(id) {
+    if (!focusSyncMode || pendingReviewMode || !id) return;
+    if (!pendingReviewIds.has(id)) {
+      pendingReviewIds.add(id);
+      savePendingIds();
+      refreshPendingBtn();
+    }
+  }
+  function togglePendingReviewMode() {
+    if (!pendingReviewMode && pendingReviewIds.size === 0) {
+      showToast('누적복습할 항목이 없습니다. 집중 모드에서 학습한 항목이 자동으로 쌓입니다.');
+      return;
+    }
+    pendingReviewMode = !pendingReviewMode;
+    renderLimit = PAGE_SIZE;
+    refreshPendingBtn();
+    renderAll();
+    showToast(pendingReviewMode ? `🔁 누적복습 시작 (${pendingReviewIds.size}건) — 다시 체크하면 목록에서 빠집니다.` : '누적복습 보기를 종료했습니다.');
+  }
+
   function setStatusDirect(id, st, ev) {
     if (ev) ev.stopPropagation();
     const it = items.find(x => x.id === id);
@@ -1460,6 +1510,13 @@
     const prevOk = Number(it.okCount || 0);
     const prevConf = Number(it.confCount || 0);
     const prevMiss = Number(it.missCount || 0);
+    if (pendingReviewMode) {
+      pendingReviewIds.delete(id);
+      savePendingIds();
+      refreshPendingBtn();
+    } else {
+      markPendingIfFocus(id);
+    }
     if (missionMode) {
       it.status = st;
       if (st === 4) it.okCount = prevOk + 1;
@@ -1554,8 +1611,9 @@
     const q = (document.getElementById('searchInput').value || '').toLowerCase();
     const ordered = getOrderedItems();
 
-    // 대영역/세부영역/시험유형 필터된 목록 기준 카운트 계산
+    // 대영역/세부영역/시험유형/누적복습 필터된 목록 기준 카운트 계산
     const inScope = ordered.filter(it => {
+      if (pendingReviewMode) return pendingReviewIds.has(it.id);
       if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
       if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
         const s = (it.sub || '').trim();
@@ -1684,10 +1742,23 @@
     bindEditableInputs();
   }
 
+  let lastFocusedEditableInfo = null;
+  function stripStrayZwspInElement(el) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue && n.nodeValue.includes('\u200B') && n.nodeValue.length > 1) {
+        n.nodeValue = n.nodeValue.replace(/\u200B/g, '');
+      }
+    }
+  }
   function bindEditableInputs() {
     document.querySelectorAll('[data-id][data-field]').forEach(el => {
       el.addEventListener('focus', () => {
+        const id = el.getAttribute('data-id');
         const field = el.getAttribute('data-field');
+        lastFocusedEditableInfo = { id, field };
+        stripStrayZwspInElement(el);
         el.dataset.editPrev = extractCleanFieldHtml(el, field);
       });
       el.addEventListener('blur', () => {
@@ -1700,6 +1771,7 @@
         if (prevHtml !== curHtml) {
           hlUndoStack.push({ id, field, prevHtml });
           if (hlUndoStack.length > 30) hlUndoStack.shift();
+          markPendingIfFocus(id);
           // 수정 칸에서 빠져나올 때 딱 1번만 클라우드 동기화 (타이핑 중 과요청 방지)
           const it = items.find(x => x.id === id);
           if (it && it.group) dirtyGroups.add(it.group);
@@ -2626,26 +2698,27 @@
   let lastUserActivityTs = 0;
   let focusSyncMode = false;
   let focusBackupTimer = null;
-  const FOCUS_BACKUP_MS = 120000; // 2분마다 안전 백업
+  let lastPushAttemptTs = 0;
+  const FOCUS_BACKUP_MS = 180000; // 3분마다 안전 백업 (iPad 탭 전환 시 폭주 방지)
 
   function toggleFocusSyncMode() {
     focusSyncMode = !focusSyncMode;
     const btn = document.getElementById('focusSyncBtn');
     if (btn) {
       btn.classList.toggle('active', focusSyncMode);
-      btn.textContent = focusSyncMode ? '🎧 집중 중 (2분 백업)' : '🎧 집중 모드';
+      btn.textContent = focusSyncMode ? '🎧 집중 중 (3분 백업)' : '🎧 집중 모드';
     }
     clearTimeout(syncTimer);
     syncTimer = null;
     if (focusSyncMode) {
       clearInterval(focusBackupTimer);
       focusBackupTimer = setInterval(() => {
-        if (dirtyGroups.size > 0 && Date.now() >= syncNextAllowedTs && !isCloudPushing) {
+        if (dirtyGroups.size > 0 && Date.now() >= syncNextAllowedTs && !isCloudPushing && (Date.now() - lastPushAttemptTs) >= (FOCUS_BACKUP_MS - 10000)) {
           syncFirstDirtyTs = 0;
           cloudPush(false);
         }
       }, FOCUS_BACKUP_MS);
-      showToast('🎧 집중 모드 ON: 로컬에 즉시 저장하며, 2분마다 1회만 클라우드 백업합니다.', 3200);
+      showToast('🎧 집중 모드 ON: 3분마다 1회 백업 + 본 항목은 누적복습에 자동 저장!', 3200);
     } else {
       clearInterval(focusBackupTimer);
       focusBackupTimer = null;
@@ -2779,11 +2852,16 @@
       return;
     }
     isCloudPushing = true;
+    lastPushAttemptTs = Date.now();
     const syncBtn = document.getElementById('syncBtn');
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25000);
     try {
-      const updatedAt = lastSavedTs || Number(localStorage.getItem(REVIEW_UPDATED_KEY) || Date.now());
+      const updatedAt = manual ? Date.now() : (lastSavedTs || Number(localStorage.getItem(REVIEW_UPDATED_KEY) || Date.now()));
+      if (manual) {
+        lastSavedTs = updatedAt;
+        try { localStorage.setItem(REVIEW_UPDATED_KEY, String(updatedAt)); } catch (e) {}
+      }
       const targets = manual || dirtyGroups.size === 0 ? Object.keys(GROUP_SYNC_FILES) : Array.from(dirtyGroups);
       const files = {};
       targets.forEach(g => {
@@ -2829,7 +2907,10 @@
       if (manual && msg) msg.textContent = `⚠️ ${errMsg} (${backoffSec}초 후 자동 재시도)`;
       showSyncErrorBanner(errMsg, backoffSec);
       clearTimeout(syncRetryTimer);
-      syncRetryTimer = setTimeout(() => { syncNextAllowedTs = 0; cloudPush(false); }, backoffSec * 1000);
+      // 집중 모드 중에는 3분 주기 백업 타이머에만 맡겨 추가 폭주 방지
+      if (!focusSyncMode) {
+        syncRetryTimer = setTimeout(() => { syncNextAllowedTs = 0; cloudPush(false); }, backoffSec * 1000);
+      }
     } finally {
       clearTimeout(timeoutId);
       isCloudPushing = false;
@@ -2847,6 +2928,7 @@
     if (syncBtn && manual) syncBtn.textContent = '⏳ 받는중...';
     try {
       const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId) + '?t=' + Date.now(), {
+        cache: 'no-store',
         headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json' }
       });
       if (!res.ok) throw new Error('불러오기 실패 ' + res.status);
@@ -2872,7 +2954,7 @@
           if (!f) continue;
           let rawText = f.content || '';
           if ((f.truncated || !rawText) && f.raw_url) {
-            const rawRes = await fetch(f.raw_url + (f.raw_url.includes('?') ? '&' : '?') + 't=' + Date.now());
+            const rawRes = await fetch(f.raw_url + (f.raw_url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
             if (!rawRes.ok) throw new Error(`대용량 파일(${fn}) 다운로드 실패: ${rawRes.status}`);
             rawText = await rawRes.text();
           }
@@ -2925,12 +3007,16 @@
       if (manual || maxRemoteTs > localTs) {
         items = merged;
         lastSavedTs = maxRemoteTs || Date.now();
+        dirtyGroups.clear();
+        clearTimeout(syncTimer);
+        syncTimer = null;
+        syncFirstDirtyTs = 0;
         Object.keys(GROUP_SYNC_FILES).forEach(g => idbDirtyGroups.add(g));
         await flushLocalSave();
         renderSubBar();
         renderAll();
         if (manual && msg) msg.textContent = `✅ 최신 복습하기 기록(${items.length}건)을 불러왔습니다.`;
-        showToast('☁️ 복습하기 동기화 완료!');
+        showToast(`☁️ 동기화 완료! (${items.length}건)`);
       } else if (localTs > maxRemoteTs) {
         await cloudPush(false);
       }
@@ -3035,6 +3121,30 @@
       setKbdFocusByIndex(curIdx - 1, true);
       return;
     }
+    if (k === 'Enter') {
+      ev.preventDefault();
+      const cur = ensureKbdFocus();
+      if (!cur) return;
+      const itemEl = cur.el;
+      if (document.body.classList.contains('hide-toc-memo') && !itemEl.classList.contains('show-memo')) {
+        itemEl.classList.add('show-memo');
+        const ansBtn = itemEl.querySelector('.mini-ans-btn');
+        if (ansBtn) ansBtn.classList.add('active');
+      }
+      const memoEl = itemEl.querySelector('.toc-memo');
+      if (memoEl) {
+        memoEl.focus();
+        try {
+          const r = document.createRange();
+          r.selectNodeContents(memoEl);
+          r.collapse(false);
+          const s = window.getSelection();
+          s.removeAllRanges();
+          s.addRange(r);
+        } catch (e) {}
+      }
+      return;
+    }
     if (k === ' ' || kl === 'a') {
       ev.preventDefault();
       const cur = ensureKbdFocus();
@@ -3066,9 +3176,25 @@
     }
   });
 
+  // iPadOS 탭 전환 후 복귀 시 블루투스 키보드 포커스 자동 복구
+  function restoreFocusAfterSwitch() {
+    if (document.hidden) return;
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (editMode && lastFocusedEditableInfo) {
+        const el = document.querySelector(`[data-id="${lastFocusedEditableInfo.id}"][data-field="${lastFocusedEditableInfo.field}"]`);
+        if (el && el.focus) { try { el.focus(); return; } catch (e) {} }
+      }
+      try { window.focus(); } catch (e) {}
+    }, 120);
+  }
+  document.addEventListener('visibilitychange', restoreFocusAfterSwitch);
+  window.addEventListener('focus', restoreFocusAfterSwitch);
+
   window.addEventListener('DOMContentLoaded', async () => {
     syncTopBarPadding();
     refreshSyncBtn();
+    refreshPendingBtn();
     // IndexedDB 대영역별 분리 로드 (없으면 구버전 단일 키에서 자동 마이그레이션)
     let hasSplitIdb = false;
     const loadedFromSplit = [];
