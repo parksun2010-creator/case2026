@@ -294,6 +294,17 @@
     white-space: nowrap;
   }
   .toast-msg.show { display: inline-flex; }
+  @media (min-width: 768px) {
+    .toast-msg {
+      top: 50%;
+      bottom: auto;
+      transform: translate(-50%, -50%);
+      padding: 12px 22px;
+      font-size: 0.98em;
+      pointer-events: none;
+    }
+    .toast-undo-btn { pointer-events: auto; }
+  }
   .toast-undo-btn {
     background: #38bdf8;
     color: #0f172a;
@@ -3124,6 +3135,16 @@
         }
         showToast('📚 학습 모드로 돌아왔습니다 (↑/↓ 이동 · Space 답안)', 1800);
         return;
+      }
+      if (kbdFocusId && document.body.classList.contains('hide-toc-memo')) {
+        const curEl = document.querySelector(`.toc-item[data-id="${kbdFocusId}"].show-memo`);
+        if (curEl) {
+          ev.preventDefault();
+          curEl.classList.remove('show-memo');
+          const ab = curEl.querySelector('.mini-ans-btn');
+          if (ab) ab.classList.remove('active');
+          return;
+        }
       }
       const sInp = document.getElementById('searchInput');
       if (sInp && sInp.value) {
