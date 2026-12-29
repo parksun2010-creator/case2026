@@ -719,9 +719,9 @@
   <!-- 3줄: 상태 필터 + 동작 버튼 (복습하기는 기본 학습 상태라 미학습 제거) -->
   <div class="toolbar">
     <button class="btn btn-learn" id="filterLearnedBtn" onclick="setStatusFilter('1')">📘 학습 (<span id="learnedCount">0</span>)</button>
-    <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')">⭕ 완료 (<span id="masteredCount">0</span>)</button>
-    <button class="btn btn-warn" id="filterConfusedBtn" onclick="setStatusFilter('2')">🔺 헷갈림 (<span id="confusedCount">0</span>)</button>
-    <button class="btn btn-danger" id="filterMissedBtn" onclick="setStatusFilter('3')">❌ 미암기 (<span id="missedCount">0</span>)</button>
+    <button class="btn btn-master" id="filterMasteredBtn" onclick="setStatusFilter('4')" title="완료">⭕ (<span id="masteredCount">0</span>)</button>
+    <button class="btn btn-warn" id="filterConfusedBtn" onclick="setStatusFilter('2')" title="헷갈림">🔺 (<span id="confusedCount">0</span>)</button>
+    <button class="btn btn-danger" id="filterMissedBtn" onclick="setStatusFilter('3')" title="미암기">❌ (<span id="missedCount">0</span>)</button>
     <button class="btn btn-mix" id="filterNeedBtn" onclick="cycleNeedFilter()" title="1회: 헷갈림+미암기 / 2회: 취약순 정렬 / 3회: 해제">🔺❌ (<span id="needCount">0</span>) → 취약순</button>
     <button class="btn btn-mission" id="missionBtn" onclick="toggleMissionMode()">🎯 복습 시작</button>
     <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 3분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
