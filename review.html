@@ -731,10 +731,8 @@
     <button class="btn" id="toggleTocMemoBtn" onclick="toggleTocMemoVisibility()">📝 목차 답안 보이기</button>
     <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 형식으로 여러 건 한 번에 추가">📥 일괄 추가</button>
     <button class="btn btn-danger" onclick="deleteCurrentScope()" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
-    <button class="btn" id="undoDeleteBtn" onclick="undoLastDelete()" disabled style="opacity:0.45;" title="직전 삭제 내역 복구">↩️ 삭제 취소</button>
-    <button class="btn" onclick="undoLastHighlight()" title="직전 수정/형광펜 되돌리기 (단축키: 0)">↩️ 수정/형광펜 취소</button>
+    <button class="btn" id="undoAllBtn" onclick="undoLastAction()" disabled style="opacity:0.45;" title="삭제 · 수정 · 형광펜 최근 작업부터 되돌리기 (단축키: 0)">↩️ 실행 취소</button>
     <button class="btn" id="statusLogBtn" onclick="openStatusLogModal()" title="이 기기에서 누른 O/△/X 최근 기록 확인 및 되돌리기">🕘 이력</button>
-    <button class="btn" onclick="openBackupModal()">💾 복사/붙여넣기</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
     <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 3분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
     <button class="btn" id="pendingReviewBtn" onclick="togglePendingReviewMode()" title="집중 모드 동안 본 항목 모아서 누적 복습하기 (로컬 저장, 동기화 부담 0%)">🔁 누적복습 (0)</button>
@@ -877,7 +875,7 @@
       <textarea class="form-textarea" id="bulkTextarea" style="height:180px;" oninput="debouncedBulkPreview()" placeholder="예시:&#10;[형사 / 형법 / 사례]&#10;예비죄 중지미수 준용 여부 // (소극) 양형으로 해결&#10;&#10;[민법 / 선택]&#10;채권자취소권의 제척기간 // 안 날로부터 1년, 있은 날로부터 5년&#10;&#10;[공법 / 행정법 / 기록]&#10;처분의 개념 // 구체적 사실에 관한 법집행으로서의 공권력 행사"></textarea>
       <div id="bulkMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
-        <button class="btn" style="margin-right:auto;" onclick="importDbSeed()" title="기존 data/db_review_seed.json 병합">📂 DB 파일 가져오기</button>
+        <button class="btn" style="margin-right:auto;" onclick="closeBulkAddModal();openBackupModal();" title="전체 데이터 JSON 백업 복사/복원">💾 백업 복사/복원</button>
         <button class="btn btn-ok" onclick="applyBulkAdd()">➕ 한 번에 추가</button>
         <button class="btn" onclick="closeBulkAddModal()">닫기</button>
       </div>
@@ -1127,12 +1125,17 @@
   let lastDeletedSnapshot = null;
 
   function refreshUndoDeleteBtn() {
-    const b = document.getElementById('undoDeleteBtn');
+    const b = document.getElementById('undoAllBtn');
     if (!b) return;
-    const cnt = (lastDeletedSnapshot && lastDeletedSnapshot.entries) ? lastDeletedSnapshot.entries.length : 0;
+    const cnt = hlUndoStack.length;
     b.disabled = cnt === 0;
     b.style.opacity = cnt > 0 ? '1' : '0.45';
-    b.textContent = cnt > 0 ? `↩️ 삭제 취소 (${cnt})` : '↩️ 삭제 취소';
+    b.textContent = cnt > 0 ? `↩️ 실행 취소 (${cnt})` : '↩️ 실행 취소';
+  }
+  function pushUndo(entry) {
+    hlUndoStack.push(entry);
+    if (hlUndoStack.length > 30) hlUndoStack.shift();
+    refreshUndoDeleteBtn();
   }
 
   function showToast(text, duration = 2200) {
@@ -1153,29 +1156,39 @@
     t._timer = setTimeout(() => { t.classList.remove('show'); }, duration);
   }
 
-  function undoLastDelete() {
-    if (!lastDeletedSnapshot || !lastDeletedSnapshot.entries.length) {
-      showToast('되돌릴 삭제 내역이 없습니다.');
+  function undoLastAction() {
+    if (!hlUndoStack.length) {
+      showToast('되돌릴 작업이 없습니다.');
+      refreshUndoDeleteBtn();
       return;
     }
-    const snap = lastDeletedSnapshot;
-    lastDeletedSnapshot = null;
+    const last = hlUndoStack.pop();
     refreshUndoDeleteBtn();
-    const existingIds = new Set(items.map(x => x.id));
-    const touchedGroups = new Set();
-    snap.entries.forEach(({ idx, item }) => {
-      if (!item || existingIds.has(item.id)) return;
-      const pos = Math.max(0, Math.min(items.length, idx));
-      items.splice(pos, 0, item);
-      existingIds.add(item.id);
-      if (item.group) touchedGroups.add(item.group);
-    });
-    touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
-    saveItemsNow(true);
-    renderSubBar();
+    if (last.kind === 'delete') {
+      const existingIds = new Set(items.map(x => x.id));
+      const touchedGroups = new Set();
+      last.entries.forEach(({ idx, item }) => {
+        if (!item || existingIds.has(item.id)) return;
+        const pos = Math.max(0, Math.min(items.length, idx));
+        items.splice(pos, 0, item);
+        existingIds.add(item.id);
+        if (item.group) touchedGroups.add(item.group);
+      });
+      touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+      saveItemsNow(true);
+      renderSubBar();
+      renderAll();
+      showToast(`↩️ 삭제한 ${last.entries.length}건 복구되었습니다!`);
+      return;
+    }
+    const it = items.find(x => x.id === last.id);
+    if (!it) { showToast('해당 항목을 찾을 수 없습니다.'); return; }
+    it[last.field] = extractCleanFromHtml(last.prevHtml, last.field);
+    saveItems(true, it.group);
     renderAll();
-    showToast(`↩️ ${snap.entries.length}건 복구되었습니다!`);
+    showToast('↩️ 직전 수정/형광펜 작업을 되돌렸습니다.');
   }
+  function undoLastDelete() { undoLastAction(); }
 
   function syncTopBarPadding() {
     const bar = document.getElementById('topBar');
@@ -1534,10 +1547,10 @@
     b.style.opacity = (cnt > 0 || pendingReviewMode) ? '1' : '0.6';
   }
   function markPendingIfFocus(id, newSt = null) {
-    if (!focusSyncMode || pendingReviewMode || !id) return;
+    if (pendingReviewMode || !id) return;
     const it = items.find(x => x.id === id);
     const st = newSt !== null ? newSt : (it ? normStatus(it.status) : 1);
-    // 누적복습은 ❌(3)·🔺(2)만 포함 (⭕ 완료는 제외)
+    // 누적복습은 ❌(3)·🔺(2)만 포함 (집중 모드 여부 무관 자동 누적, ⭕ 완료는 제외)
     if (st === 3 || st === 2) {
       if (!pendingReviewIds.has(id)) {
         pendingReviewIds.add(id);
@@ -1843,6 +1856,13 @@
         </li>`;
     }).join('');
 
+    if (pendingReviewMode || todayReviewMode || missionMode) {
+      casesList.innerHTML = '';
+      if (cardsMoreWrap) cardsMoreWrap.style.display = 'none';
+      bindEditableInputs();
+      return;
+    }
+
     casesList.innerHTML = pageItems.map(it => {
       const st = normStatus(it.status);
       const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
@@ -1914,8 +1934,7 @@
         delete el.dataset.editPrev;
         const curHtml = extractCleanFieldHtml(el, field);
         if (prevHtml !== curHtml) {
-          hlUndoStack.push({ id, field, prevHtml });
-          if (hlUndoStack.length > 30) hlUndoStack.shift();
+          pushUndo({ kind: 'edit', id, field, prevHtml });
           markPendingIfFocus(id);
           // 수정 칸에서 빠져나올 때 딱 1번만 클라우드 동기화 (타이핑 중 과요청 방지)
           const it = items.find(x => x.id === id);
@@ -2136,7 +2155,7 @@
     const target = items[idx];
     if (!confirm('이 복습 항목을 삭제할까요?')) return;
     lastDeletedSnapshot = { entries: [{ idx, item: target }] };
-    refreshUndoDeleteBtn();
+    pushUndo({ kind: 'delete', entries: [{ idx, item: target }] });
     items.splice(idx, 1);
     openCardIds.delete(id);
     if (target && target.group) dirtyGroups.add(target.group);
@@ -2192,7 +2211,7 @@
     const entries = [];
     items.forEach((it, idx) => { if (delIds.has(it.id)) entries.push({ idx, item: it }); });
     lastDeletedSnapshot = { entries };
-    refreshUndoDeleteBtn();
+    pushUndo({ kind: 'delete', entries });
     const touchedGroups = new Set();
     targets.forEach(x => { if (x.group) touchedGroups.add(x.group); openCardIds.delete(x.id); missionDoneIds.delete(x.id); });
     items = items.filter(x => !delIds.has(x.id));
@@ -2292,8 +2311,7 @@
       });
     }
 
-    hlUndoStack.push({ id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
-    if (hlUndoStack.length > 30) hlUndoStack.shift();
+    pushUndo({ kind: 'edit', id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
     const val = extractCleanFieldHtml(host, field);
     it[field] = val;
     saveItems(true, it.group);
@@ -2314,16 +2332,7 @@
     }
   }
 
-  function undoLastHighlight() {
-    if (!hlUndoStack.length) { showToast('되돌릴 수정/형광펜 작업이 없습니다.'); return; }
-    const last = hlUndoStack.pop();
-    const it = items.find(x => x.id === last.id);
-    if (!it) return;
-    it[last.field] = extractCleanFromHtml(last.prevHtml, last.field);
-    saveItems(true, it.group);
-    renderAll();
-    showToast('↩️ 직전 수정/형광펜 작업을 되돌렸습니다.');
-  }
+  function undoLastHighlight() { undoLastAction(); }
 
   let lastTouchEndTs = 0;
   document.addEventListener('mouseup', () => {
@@ -2401,7 +2410,7 @@
         const prevHtml = st.host.innerHTML;
         unwrapMark(st.targetMark);
         st.host.normalize();
-        hlUndoStack.push({ id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
+        pushUndo({ kind: 'edit', id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
         const val = extractCleanFieldHtml(st.host, field);
         it[field] = val;
         saveItems(true, it.group);
@@ -3350,7 +3359,7 @@
     if (k === '9') { ev.preventDefault(); clearSearchFilter(); return; }
     if (k === '4') { ev.preventDefault(); toggleEditMode(); return; }
     if (k === '5') { ev.preventDefault(); toggleHighlightMode(); return; }
-    if (k === '0') { ev.preventDefault(); undoLastHighlight(); return; }
+    if (k === '0') { ev.preventDefault(); undoLastAction(); return; }
     const list = getTocItems();
     if (!list.length) return;
 
