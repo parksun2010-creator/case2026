@@ -1971,6 +1971,12 @@
         showToast(next === 3 ? '❌ 맨 아래에 다시 넣었습니다!' : '🔺 맨 아래에 다시 넣었습니다!', 1200);
       }
     } else {
+      // 📘 학습 등 일반 화면에서 체크해도 바로 복습(todayReviewIds)에 남아있으면 즉시 정리
+      if (todayReviewIds.has(id)) {
+        todayReviewIds.delete(id);
+        saveTodayIds();
+        refreshTodayBtn();
+      }
       markPendingIfFocus(id, next);
       if (spMsg && next === 4) showToast(`⭕ ${spMsg}`, 1400);
     }
