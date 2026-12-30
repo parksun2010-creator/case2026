@@ -732,6 +732,7 @@
     <button class="btn" data-grp="공법" onclick="setGroup('공법')">⚖️ 공법</button>
     <button class="btn" data-grp="지재법" onclick="setGroup('지재법')">⚖️ 지재법</button>
     <button class="btn btn-accent" onclick="openAddModal()">➕ 새 내용 추가</button>
+    <button class="btn" id="allWeakSortBtn" onclick="toggleAllWeakSort()" title="상태(O/△/X/학습) 무관 전체를 많이 틀린 순으로 정렬">🔥 전체 취약순</button>
   </div>
 
   <!-- 2줄: 세부 과목/영역 (선택 시 표시) -->
@@ -1428,6 +1429,8 @@
   function refreshNeedBtnUI(needCnt = null) {
     const b = document.getElementById('filterNeedBtn');
     if (!b) return;
+    const aw = document.getElementById('allWeakSortBtn');
+    if (aw) aw.classList.toggle('active', weakSort && statusFilter === 'ALL');
     const cnt = needCnt !== null ? needCnt : Number((document.getElementById('needCount') || {}).textContent || 0);
     if (statusFilter === '23' && weakSort) {
       b.innerHTML = `🔥 🔺❌ (<span id="needCount">${cnt}</span>) · 취약순`;
@@ -1447,6 +1450,31 @@
     b.classList.toggle('active', isShuffled);
     b.textContent = isShuffled ? '↺ 원순서' : '🔀 섞기';
   }
+  function toggleAllWeakSort() {
+    const btn = document.getElementById('allWeakSortBtn');
+    const turningOn = !(weakSort && statusFilter === 'ALL');
+    renderLimit = PAGE_SIZE;
+    if (turningOn) {
+      statusFilter = 'ALL';
+      weakSort = true;
+      const arr = [...items].sort((a, b) => weakScoreItem(b) - weakScoreItem(a));
+      shuffledOrder = arr.map(x => x.id);
+      syncFilterButtonsUI();
+      refreshNeedBtnUI();
+      refreshOrderToggleBtn();
+      if (btn) btn.classList.add('active');
+      showToast('🔥 전체 취약순: 상태 무관 많이 틀린 순으로 정렬했습니다.');
+    } else {
+      weakSort = false;
+      shuffledOrder = null;
+      refreshOrderToggleBtn();
+      if (btn) btn.classList.remove('active');
+      showToast('전체 취약순 정렬을 해제했습니다.');
+    }
+    saveFilterState();
+    renderAll();
+  }
+
   function toggleOrderMode() {
     if (shuffledOrder) resetOrder();
     else shuffleOrder();
