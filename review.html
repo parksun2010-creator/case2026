@@ -1684,8 +1684,28 @@
     showToast(`↩️ [${a.titlePlain}] ${statusShortLabel(a.prevStatus)} 상태로 복구했습니다!`);
   }
 
+  const COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4시간 경과 후 바로/누적복습 표시 (밤 9시 이후엔 전체 즉시 표시)
+  function isAfterCooldown(it) {
+    if (!it || !it.reviewAddedAt) return true;
+    const now = new Date();
+    if (now.getHours() >= 21) return true;
+    return (Date.now() - Number(it.reviewAddedAt)) >= COOLDOWN_MS;
+  }
+  function countCooldownSplit(idSet, filterFn = null) {
+    let ready = 0, total = 0;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!idSet.has(it.id)) continue;
+      if (filterFn && !filterFn(it)) continue;
+      total++;
+      if (isAfterCooldown(it)) ready++;
+    }
+    return { ready, total, waiting: total - ready };
+  }
+
   const PENDING_REVIEW_KEY = 'std_review_pending_ids_v1';
   let pendingReviewIds = new Set();
+  let pendingSessionIds = new Set();
   let pendingReviewMode = false;
   try {
     const rawPend = JSON.parse(localStorage.getItem(PENDING_REVIEW_KEY) || '[]');
@@ -1697,10 +1717,20 @@
   function refreshPendingBtn() {
     const b = document.getElementById('pendingReviewBtn');
     if (!b) return;
-    const cnt = pendingReviewIds.size;
-    b.classList.toggle('active', pendingReviewMode);
-    b.textContent = pendingReviewMode ? `🔁 누적복습 중 (${cnt})` : `🔁 누적복습 (${cnt})`;
-    b.style.opacity = (cnt > 0 || pendingReviewMode) ? '1' : '0.6';
+    if (pendingReviewMode) {
+      const cnt = pendingSessionIds.size;
+      b.classList.add('active');
+      b.textContent = `🔁 누적복습 중 (${cnt})`;
+      b.style.opacity = '1';
+      return;
+    }
+    const { ready, total, waiting } = countCooldownSplit(pendingReviewIds, it => {
+      const st = normStatus(it.status); return st === 3 || st === 2;
+    });
+    b.classList.remove('active');
+    b.textContent = waiting > 0 ? `🔁 누적복습 (${ready}/${total})` : `🔁 누적복습 (${ready})`;
+    b.title = waiting > 0 ? `4시간 대기 ${waiting}건 (밤 9시 이후 전체 표시)` : '누적복습 항목 모아서 보기';
+    b.style.opacity = (total > 0) ? '1' : '0.6';
   }
   function markPendingIfFocus(id, newSt = null) {
     if (pendingReviewMode || !id) return;
@@ -1708,11 +1738,12 @@
     const st = newSt !== null ? newSt : (it ? normStatus(it.status) : 1);
     // 누적복습은 ❌(3)·🔺(2)만 포함 (집중 모드 여부 무관 자동 누적, ⭕ 완료는 제외)
     if (st === 3 || st === 2) {
+      if (it) it.reviewAddedAt = Date.now();
       if (!pendingReviewIds.has(id)) {
         pendingReviewIds.add(id);
         savePendingIds();
-        refreshPendingBtn();
       }
+      refreshPendingBtn();
     } else if (st === 4 && pendingReviewIds.has(id)) {
       pendingReviewIds.delete(id);
       savePendingIds();
@@ -1720,24 +1751,44 @@
     }
   }
   function togglePendingReviewMode() {
-    if (!pendingReviewMode && pendingReviewIds.size === 0) {
-      showToast('누적복습할 항목이 없습니다. 집중 모드에서 학습한 항목이 자동으로 쌓입니다.');
-      return;
+    if (!pendingReviewMode) {
+      const { ready, total, waiting } = countCooldownSplit(pendingReviewIds, it => {
+        const st = normStatus(it.status); return st === 3 || st === 2;
+      });
+      if (total === 0) {
+        showToast('누적복습할 항목이 없습니다. 학습 중 ❌/🔺 체크한 항목이 자동으로 쌓입니다.');
+        return;
+      }
+      if (ready === 0) {
+        showToast(`⏳ 4시간 대기 중 ${waiting}건입니다. (밤 9시 이후 자동 전체 표시)`);
+        return;
+      }
+      pendingSessionIds = new Set(items.filter(it => {
+        const st = normStatus(it.status);
+        return pendingReviewIds.has(it.id) && (st === 3 || st === 2) && isAfterCooldown(it);
+      }).map(it => it.id));
+      pendingReviewMode = true;
+      todayReviewMode = false;
+      dueReviewMode = false;
+      todaySessionIds.clear();
+      dueSessionIds.clear();
+    } else {
+      pendingReviewMode = false;
+      pendingSessionIds.clear();
     }
-    pendingReviewMode = !pendingReviewMode;
     clearDrillRequeue();
-    if (pendingReviewMode) { todayReviewMode = false; dueReviewMode = false; }
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
     refreshTodayBtn();
     refreshDueBtn();
     renderAll();
-    showToast(pendingReviewMode ? `🔁 누적복습 시작 (${pendingReviewIds.size}건) — 다시 체크하면 목록에서 빠집니다.` : '누적복습 보기를 종료했습니다.');
+    showToast(pendingReviewMode ? `🔁 누적복습 시작 (${pendingSessionIds.size}건) — 다시 체크하면 목록에서 빠집니다.` : '누적복습 보기를 종료했습니다.');
   }
 
   const TODAY_REVIEW_KEY = 'std_review_today_ids_v1';
   const ADD_TODAY_DEF_KEY = 'std_review_add_today_def_v1';
   let todayReviewIds = new Set();
+  let todaySessionIds = new Set();
   let todayReviewMode = false;
   let addToTodayDefault = true;
   try {
@@ -1763,25 +1814,47 @@
   function refreshTodayBtn() {
     const b = document.getElementById('todayReviewBtn');
     if (!b) return;
-    const cnt = todayReviewIds.size;
-    b.classList.toggle('active', todayReviewMode);
-    b.textContent = todayReviewMode ? `📅 바로 복습 중 (${cnt})` : `📅 바로 복습 (${cnt})`;
-    b.style.opacity = (cnt > 0 || todayReviewMode) ? '1' : '0.6';
-  }
-  function toggleTodayReviewMode() {
-    if (!todayReviewMode && todayReviewIds.size === 0) {
-      showToast('바로 복습할 항목이 없습니다. 새 항목 추가 시 자동으로 담깁니다.');
+    if (todayReviewMode) {
+      const cnt = todaySessionIds.size;
+      b.classList.add('active');
+      b.textContent = `📅 바로 복습 중 (${cnt})`;
+      b.style.opacity = '1';
       return;
     }
-    todayReviewMode = !todayReviewMode;
+    const { ready, total, waiting } = countCooldownSplit(todayReviewIds);
+    b.classList.remove('active');
+    b.textContent = waiting > 0 ? `📅 바로 복습 (${ready}/${total})` : `📅 바로 복습 (${ready})`;
+    b.title = waiting > 0 ? `4시간 대기 ${waiting}건 (밤 9시 이후 전체 표시)` : '추가할 때 자동 포함된 바로 복습 항목을 1번씩만 훑고 통과/누적복습으로 분류';
+    b.style.opacity = (total > 0) ? '1' : '0.6';
+  }
+  function toggleTodayReviewMode() {
+    if (!todayReviewMode) {
+      const { ready, total, waiting } = countCooldownSplit(todayReviewIds);
+      if (total === 0) {
+        showToast('바로 복습할 항목이 없습니다. 새 항목 추가 시 자동으로 담깁니다.');
+        return;
+      }
+      if (ready === 0) {
+        showToast(`⏳ 4시간 대기 중 ${waiting}건입니다. (밤 9시 이후 자동 전체 표시)`);
+        return;
+      }
+      todaySessionIds = new Set(items.filter(it => todayReviewIds.has(it.id) && isAfterCooldown(it)).map(it => it.id));
+      todayReviewMode = true;
+      pendingReviewMode = false;
+      dueReviewMode = false;
+      pendingSessionIds.clear();
+      dueSessionIds.clear();
+    } else {
+      todayReviewMode = false;
+      todaySessionIds.clear();
+    }
     clearDrillRequeue();
-    if (todayReviewMode) { pendingReviewMode = false; dueReviewMode = false; }
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
     refreshTodayBtn();
     refreshDueBtn();
     renderAll();
-    showToast(todayReviewMode ? `📅 바로 복습 시작 (${todayReviewIds.size}건) — 1회만 보고 통과/누적복습으로 바로 분류됩니다.` : '바로 복습 보기를 종료했습니다.');
+    showToast(todayReviewMode ? `📅 바로 복습 시작 (${todaySessionIds.size}건) — 1회만 보고 통과/누적복습으로 바로 분류됩니다.` : '바로 복습 보기를 종료했습니다.');
   }
 
   // ===== 과목별 시험일 기준 자동 예정 복습 (최초 학습일 MM-DD 기반: D+1 → 중간지점 → 졸업) =====
@@ -1982,8 +2055,8 @@
       if (st === 4) {
         missionDoneIds.add(id);
         delete drillRequeueMap[id];
-        if (todayReviewMode) { todayReviewIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
-        if (pendingReviewMode) { pendingReviewIds.delete(id); savePendingIds(); refreshPendingBtn(); }
+        if (todayReviewMode) { todayReviewIds.delete(id); todaySessionIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
+        if (pendingReviewMode) { pendingReviewIds.delete(id); pendingSessionIds.delete(id); savePendingIds(); refreshPendingBtn(); }
         if (dueReviewMode) { dueSessionIds.delete(id); }
         if (spMsg) showToast(`⭕ ${spMsg}`, 1400);
       } else {
@@ -2008,18 +2081,19 @@
     if (inAnyDrill) {
       if (next === 4) {
         delete drillRequeueMap[id];
-        if (todayReviewMode) { todayReviewIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
-        if (pendingReviewMode) { pendingReviewIds.delete(id); savePendingIds(); refreshPendingBtn(); }
+        if (todayReviewMode) { todayReviewIds.delete(id); todaySessionIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
+        if (pendingReviewMode) { pendingReviewIds.delete(id); pendingSessionIds.delete(id); savePendingIds(); refreshPendingBtn(); }
         if (dueReviewMode) { dueSessionIds.delete(id); }
         if (spMsg) showToast(`⭕ ${spMsg}`, 1400);
       } else if (todayReviewMode) {
-        // 바로 복습은 1회 통과용: ❌/🔺도 즉시 빼고 🔁 누적복습으로 이관
+        // 바로 복습은 1회 통과용: ❌/🔺도 즉시 빼고 🔁 누적복습으로 이관 (4시간 쿨다운 시작)
         delete drillRequeueMap[id];
         todayReviewIds.delete(id);
+        todaySessionIds.delete(id);
         saveTodayIds();
         refreshTodayBtn();
         markPendingIfFocus(id, next);
-        showToast(next === 3 ? '❌ 🔁 누적복습으로 이동!' : '🔺 🔁 누적복습으로 이동!', 1200);
+        showToast(next === 3 ? '❌ 🔁 누적복습으로 이동! (4시간 후/밤 9시)' : '🔺 🔁 누적복습으로 이동! (4시간 후/밤 9시)', 1300);
       } else {
         // 누적복습/예정복습에서 ❌/🔺는 남긴 채 큐 맨 아래로 재삽입
         requeueDrillItem(id);
@@ -2126,10 +2200,10 @@
     // 대영역/세부영역/시험유형/누적복습 필터된 목록 기준 카운트 계산
     const inScope = ordered.filter(it => {
       if (dueReviewMode && !dueSessionIds.has(it.id)) return false;
-      if (todayReviewMode) return todayReviewIds.has(it.id);
+      if (todayReviewMode) return todaySessionIds.has(it.id);
       if (pendingReviewMode) {
         const st = normStatus(it.status);
-        return pendingReviewIds.has(it.id) && (st === 3 || st === 2);
+        return pendingSessionIds.has(it.id) && (st === 3 || st === 2);
       }
       if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
       if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
@@ -2518,6 +2592,7 @@
         status: 1,
         reviewStage: 0,
         firstStudyDate: addToTodayDefault ? localMMDD() : '',
+        reviewAddedAt: addToTodayDefault ? Date.now() : 0,
         updatedAt: Date.now(),
         ...data
       };
@@ -3186,6 +3261,7 @@
           confCount: 0,
           reviewStage: 0,
           firstStudyDate: addToTodayDefault ? localMMDD() : '',
+          reviewAddedAt: addToTodayDefault ? now : 0,
           updatedAt: now,
           title: hl(row.q),
           issue: '',
@@ -4219,6 +4295,8 @@
     renderAll();
     const { token, gistId } = getSyncConfig();
     if (token && gistId) cloudPull(false);
+    // 4시간 쿨다운 / 밤 9시 자동 해제를 위해 1분마다 버튼 카운트 갱신
+    setInterval(() => { refreshPendingBtn(); refreshTodayBtn(); }, 60000);
   });
 </script>
 </body>
