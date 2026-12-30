@@ -744,18 +744,17 @@
     <button class="btn btn-warn" id="filterConfusedBtn" onclick="setStatusFilter('2')" title="헷갈림">🔺 (<span id="confusedCount">0</span>)</button>
     <button class="btn btn-danger" id="filterMissedBtn" onclick="setStatusFilter('3')" title="미암기">❌ (<span id="missedCount">0</span>)</button>
     <button class="btn btn-mix" id="filterNeedBtn" onclick="cycleNeedFilter()" title="1회: 헷갈림+미암기 / 2회: 취약순 정렬 / 3회: 해제">🔺❌ (<span id="needCount">0</span>) → 취약순</button>
-    <button class="btn btn-mission" id="missionBtn" onclick="toggleMissionMode()">🎯 복습 시작</button>
+    <button class="btn btn-mission" id="missionBtn" onclick="toggleMissionMode()">🎯 복습</button>
     <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 3분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
+    <button class="btn" id="todayReviewBtn" onclick="toggleTodayReviewMode()" title="추가할 때 자동 포함된 바로 복습 항목을 1번씩만 훑고 통과/누적복습으로 분류">📅 바로 복습 (0)</button>
     <button class="btn" id="pendingReviewBtn" onclick="togglePendingReviewMode()" title="집중 모드 동안 본 항목 모아서 누적 복습하기 (로컬 저장, 동기화 부담 0%)">🔁 누적복습 (0)</button>
-    <button class="btn" id="todayReviewBtn" onclick="toggleTodayReviewMode()" title="추가할 때 자동 포함된 당일 복습 항목 모아서 보기">📅 당일 복습 (0)</button>
     <button class="btn" id="dueReviewBtn" onclick="toggleDueReviewMode()" title="망각곡선 자동 스케줄(D+1 통과 → D+3~5) 도래 항목 모아서 보기">⏰ 예정 복습 (0)</button>
-    <button class="btn" id="orderToggleBtn" onclick="toggleOrderMode()" title="눌러서 섞기 ↔ 원순서 전환">🔀 섞기</button>
-    <button class="btn" id="toggleAllRevealBtn" onclick="toggleAllReveal()">👁️ 답안/본문 전체 열기</button>
+    <button class="btn" id="toggleAllRevealBtn" onclick="toggleAllReveal()">👁️ 답안/본문</button>
     <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 일괄 추가 · 백업 · 영역 삭제">📥 일괄 추가</button>
-    <button class="btn" id="undoAllBtn" onclick="undoLastAction()" disabled style="opacity:0.45;" title="삭제 · 수정 · 형광펜 최근 작업부터 되돌리기 (단축키: 0)">↩️ 실행 취소</button>
+    <button class="btn" id="undoAllBtn" onclick="undoLastAction()" disabled style="opacity:0.45;" title="삭제 · 수정 · 형광펜 최근 작업부터 되돌리기 (단축키: 0)">↩️ 취소</button>
     <button class="btn" id="statusLogBtn" onclick="openStatusLogModal()" title="이 기기에서 누른 O/△/X 최근 기록 확인 및 되돌리기">🕘 이력</button>
     <button class="btn" id="syncBtn" onclick="openSyncModal()">☁️ 동기화</button>
-    <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 새로고침</button>
+    <button class="btn" onclick="location.replace(location.pathname + '?v=' + Date.now())">🔄 F5</button>
   </div>
 
   <div class="container">
@@ -794,7 +793,7 @@
           <button type="button" class="btn" data-bpos="bottom" onclick="selectBulkPos('bottom')">⬇️ 맨 아래에 추가</button>
         </div>
         <div style="margin-top:6px;">
-          <button type="button" class="btn btn-today-toggle active" data-today-toggle="1" onclick="toggleAddToTodayDefault()">✅ 당일 복습에도 자동 추가</button>
+          <button type="button" class="btn btn-today-toggle active" data-today-toggle="1" onclick="toggleAddToTodayDefault()">✅ 바로 복습에도 자동 추가</button>
         </div>
       </div>
       <div id="itemMoveWrap" style="display:none;">
@@ -886,7 +885,7 @@
         <button type="button" class="btn" data-bpos="bottom" onclick="selectBulkPos('bottom')">⬇️ 맨 아래에 추가</button>
       </div>
       <div style="margin-top:6px;">
-        <button type="button" class="btn btn-today-toggle active" data-today-toggle="1" onclick="toggleAddToTodayDefault()">✅ 당일 복습에도 자동 추가</button>
+        <button type="button" class="btn btn-today-toggle active" data-today-toggle="1" onclick="toggleAddToTodayDefault()">✅ 바로 복습에도 자동 추가</button>
       </div>
 
       <label class="form-label">내용 붙여넣기 (한 줄당 1문제)</label>
@@ -1155,7 +1154,7 @@
     const cnt = hlUndoStack.length;
     b.disabled = cnt === 0;
     b.style.opacity = cnt > 0 ? '1' : '0.45';
-    b.textContent = cnt > 0 ? `↩️ 실행 취소 (${cnt})` : '↩️ 실행 취소';
+    b.textContent = cnt > 0 ? `↩️ 취소 (${cnt})` : '↩️ 취소';
   }
   function pushUndo(entry) {
     hlUndoStack.push(entry);
@@ -1366,8 +1365,10 @@
     if (hasEmptyType) {
       html += `<button class="btn type-btn ${currentType === '__NONE__' ? 'active' : ''}" data-type="__NONE__" onclick="setTypeFilter('__NONE__')">(유형 미지정)</button>`;
     }
+    html += `<button class="btn" id="orderToggleBtn" onclick="toggleOrderMode()" title="눌러서 섞기 ↔ 원순서 전환" style="margin-left:10px;">🔀 섞기</button>`;
     bar.innerHTML = html;
     bar.style.display = 'flex';
+    refreshOrderToggleBtn();
   }
 
   function refreshNeedBtnUI(needCnt = null) {
@@ -1539,7 +1540,7 @@
     const b = document.getElementById('missionBtn');
     if (b) {
       b.classList.toggle('active', missionMode);
-      b.textContent = missionMode ? '🎯 복습 중 (종료)' : '🎯 복습 시작';
+      b.textContent = missionMode ? '🎯 복습 중' : '🎯 복습';
     }
     showToast(missionMode ? (weakSort ? '🎯 취약순 복습 시작! 많이 틀린 순으로 출제됩니다.' : '🎯 복습 시작! (자동 섞임) [⭕/🔺/❌]를 누르면 저장 후 사라집니다.') : '복습 모드를 종료했습니다.');
     renderAll();
@@ -1697,7 +1698,7 @@
   function refreshTodayToggleUI() {
     document.querySelectorAll('[data-today-toggle]').forEach(b => {
       b.classList.toggle('active', addToTodayDefault);
-      b.textContent = addToTodayDefault ? '✅ 당일 복습에도 자동 추가' : '⬜ 당일 복습 자동 추가 해제됨';
+      b.textContent = addToTodayDefault ? '✅ 바로 복습에도 자동 추가' : '⬜ 바로 복습 자동 추가 해제됨';
     });
   }
   function toggleAddToTodayDefault() {
@@ -1710,12 +1711,12 @@
     if (!b) return;
     const cnt = todayReviewIds.size;
     b.classList.toggle('active', todayReviewMode);
-    b.textContent = todayReviewMode ? `📅 당일 복습 중 (${cnt})` : `📅 당일 복습 (${cnt})`;
+    b.textContent = todayReviewMode ? `📅 바로 복습 중 (${cnt})` : `📅 바로 복습 (${cnt})`;
     b.style.opacity = (cnt > 0 || todayReviewMode) ? '1' : '0.6';
   }
   function toggleTodayReviewMode() {
     if (!todayReviewMode && todayReviewIds.size === 0) {
-      showToast('당일 복습할 항목이 없습니다. 새 항목 추가 시 자동으로 담깁니다.');
+      showToast('바로 복습할 항목이 없습니다. 새 항목 추가 시 자동으로 담깁니다.');
       return;
     }
     todayReviewMode = !todayReviewMode;
@@ -1726,7 +1727,7 @@
     refreshTodayBtn();
     refreshDueBtn();
     renderAll();
-    showToast(todayReviewMode ? `📅 당일 복습 시작 (${todayReviewIds.size}건) — 체크하면 목록에서 빠집니다.` : '당일 복습 보기를 종료했습니다.');
+    showToast(todayReviewMode ? `📅 바로 복습 시작 (${todayReviewIds.size}건) — 1회만 보고 통과/누적복습으로 바로 분류됩니다.` : '바로 복습 보기를 종료했습니다.');
   }
 
   // ===== 과목별 시험일 기준 자동 예정 복습 (최초 학습일 MM-DD 기반: D+1 → 중간지점 → 졸업) =====
@@ -1955,8 +1956,16 @@
         if (pendingReviewMode) { pendingReviewIds.delete(id); savePendingIds(); refreshPendingBtn(); }
         if (dueReviewMode) { dueSessionIds.delete(id); }
         if (spMsg) showToast(`⭕ ${spMsg}`, 1400);
+      } else if (todayReviewMode) {
+        // 바로 복습은 1회 통과용: ❌/🔺도 즉시 빼고 🔁 누적복습으로 이관
+        delete drillRequeueMap[id];
+        todayReviewIds.delete(id);
+        saveTodayIds();
+        refreshTodayBtn();
+        markPendingIfFocus(id, next);
+        showToast(next === 3 ? '❌ 🔁 누적복습으로 이동!' : '🔺 🔁 누적복습으로 이동!', 1200);
       } else {
-        // 누적복습/당일복습/예정복습에서 ❌/🔺는 남긴 채 큐 맨 아래로 재삽입
+        // 누적복습/예정복습에서 ❌/🔺는 남긴 채 큐 맨 아래로 재삽입
         requeueDrillItem(id);
         if (!pendingReviewMode) markPendingIfFocus(id, next);
         showToast(next === 3 ? '❌ 맨 아래에 다시 넣었습니다!' : '🔺 맨 아래에 다시 넣었습니다!', 1200);
@@ -1977,7 +1986,7 @@
     if (!document.body.classList.contains('hide-toc-memo')) {
       document.body.classList.add('hide-toc-memo');
       const tb = document.getElementById('toggleAllRevealBtn');
-      if (tb) tb.textContent = '👁️ 답안/본문 전체 열기';
+      if (tb) tb.textContent = '👁️ 답안/본문';
       item.classList.add('show-memo');
     } else {
       item.classList.toggle('show-memo');
@@ -2011,7 +2020,7 @@
       openCardIds.clear();
     }
     const b = document.getElementById('toggleAllRevealBtn');
-    if (b) b.textContent = isCurrentlyHidden ? '🙈 답안/본문 전체 접기' : '👁️ 답안/본문 전체 열기';
+    if (b) b.textContent = isCurrentlyHidden ? '🙈 답안/본문' : '👁️ 답안/본문';
     renderAll();
   }
   function toggleAllBody() { toggleAllReveal(); }
@@ -2456,7 +2465,7 @@
         refreshTodayBtn();
       }
       saveItems(true, data.group);
-      showToast(`✅ 새 항목이 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가되었습니다${addToTodayDefault ? ' (+당일 복습)' : ''}.`);
+      showToast(`✅ 새 항목이 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가되었습니다${addToTodayDefault ? ' (+바로 복습)' : ''}.`);
     }
     closeItemModal();
     renderSubBar();
@@ -3091,7 +3100,7 @@
       closeBulkAddModal();
       renderSubBar();
       renderAll();
-      showToast(`✅ ${arr.length}건 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가 및 저장 완료${addToTodayDefault ? ' (+당일 복습)' : ''}!`);
+      showToast(`✅ ${arr.length}건 ${bulkPos === 'bottom' ? '맨 아래에' : '맨 위에'} 추가 및 저장 완료${addToTodayDefault ? ' (+바로 복습)' : ''}!`);
     } finally {
       isBulkAdding = false;
     }
@@ -3223,7 +3232,7 @@
     const btn = document.getElementById('focusSyncBtn');
     if (btn) {
       btn.classList.toggle('active', focusSyncMode);
-      btn.textContent = focusSyncMode ? '🎧 집중 중 (3분 백업)' : '🎧 집중 모드';
+      btn.textContent = focusSyncMode ? '🎧 집중 중 (3분)' : '🎧 집중 모드';
     }
     clearTimeout(syncTimer);
     syncTimer = null;
