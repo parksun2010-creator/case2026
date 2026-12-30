@@ -1584,6 +1584,15 @@
     renderLimit = PAGE_SIZE;
     missionDoneIds.clear();
     if (missionMode) {
+      pendingReviewMode = false;
+      todayReviewMode = false;
+      dueReviewMode = false;
+      pendingSessionIds.clear();
+      todaySessionIds.clear();
+      dueSessionIds.clear();
+      refreshPendingBtn();
+      refreshTodayBtn();
+      refreshDueBtn();
       const arr = [...items];
       for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
       if (weakSort) arr.sort((a, b) => weakScoreItem(b) - weakScoreItem(a));
@@ -1776,6 +1785,11 @@
       pendingReviewMode = false;
       pendingSessionIds.clear();
     }
+    if (pendingReviewMode) {
+      missionMode = false; missionDoneIds.clear();
+      const mb = document.getElementById('missionBtn');
+      if (mb) { mb.classList.remove('active'); mb.textContent = '🎯 복습'; }
+    }
     clearDrillRequeue();
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
@@ -1847,6 +1861,11 @@
     } else {
       todayReviewMode = false;
       todaySessionIds.clear();
+    }
+    if (todayReviewMode) {
+      missionMode = false; missionDoneIds.clear();
+      const mb = document.getElementById('missionBtn');
+      if (mb) { mb.classList.remove('active'); mb.textContent = '🎯 복습'; }
     }
     clearDrillRequeue();
     renderLimit = PAGE_SIZE;
@@ -1970,6 +1989,10 @@
       dueReviewMode = true;
       pendingReviewMode = false;
       todayReviewMode = false;
+      missionMode = false;
+      missionDoneIds.clear();
+      const mb = document.getElementById('missionBtn');
+      if (mb) { mb.classList.remove('active'); mb.textContent = '🎯 복습'; }
     } else {
       dueReviewMode = false;
       dueSessionIds.clear();
