@@ -893,6 +893,7 @@
       <div id="bulkMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
         <div style="margin-right:auto;display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn" onclick="closeBulkAddModal();exportCurrentToPdf();" title="현재 필터 항목을 형광펜 포함 PDF로 저장/인쇄">📄 PDF 저장</button>
           <button class="btn" onclick="closeBulkAddModal();openBackupModal();" title="전체 데이터 JSON 백업 복사/복원">💾 백업 복사/복원</button>
           <button class="btn btn-danger" onclick="closeBulkAddModal();deleteCurrentScope();" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
         </div>
@@ -951,6 +952,7 @@
       </div>
       <div id="syncModalMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+        <button class="btn" style="margin-right:auto;" onclick="closeSyncModal();exportCurrentToPdf();" title="현재 필터 항목을 형광펜 포함 PDF로 저장/인쇄">📄 PDF 저장</button>
         <button class="btn btn-ok" onclick="saveSyncConfig()">💾 저장 및 연결</button>
         <button class="btn" onclick="cloudPull(true)">⬇️ 가져오기</button>
         <button class="btn" onclick="cloudPush(true)">⬆️ 올리기</button>
@@ -1051,7 +1053,49 @@
     if (!Array.isArray(items)) items = [];
   } catch (e) { items = []; }
 
+  const DIRTY_GROUPS_KEY = 'std_review_dirty_groups_v1';
   const dirtyGroups = new Set();
+  try {
+    const savedDg = JSON.parse(localStorage.getItem(DIRTY_GROUPS_KEY) || '[]');
+    if (Array.isArray(savedDg)) savedDg.forEach(g => { if (g) dirtyGroups.add(g); });
+  } catch (e) {}
+  function persistDirtyGroups() {
+    try { localStorage.setItem(DIRTY_GROUPS_KEY, JSON.stringify(Array.from(dirtyGroups))); } catch (e) {}
+  }
+  // 삭제 tombstone 기록 (오프라인 병합 시 삭제된 문항 부활 방지, 30일 자동 만료)
+  const DELETED_MAP_KEY = 'std_review_deleted_map_v1';
+  const DELETED_TTL_MS = 30 * 86400000;
+  let deletedMap = {};
+  try {
+    const rawDm = JSON.parse(localStorage.getItem(DELETED_MAP_KEY) || '{}');
+    if (rawDm && typeof rawDm === 'object') {
+      const cutoff = Date.now() - DELETED_TTL_MS;
+      Object.entries(rawDm).forEach(([k, v]) => {
+        const ts = Number(v || 0);
+        if (k && ts >= cutoff) deletedMap[k] = ts;
+      });
+    }
+  } catch (e) { deletedMap = {}; }
+  function persistDeletedMap() {
+    const cutoff = Date.now() - DELETED_TTL_MS;
+    const pruned = {};
+    Object.entries(deletedMap).forEach(([k, v]) => {
+      const ts = Number(v || 0);
+      if (k && ts >= cutoff) pruned[k] = ts;
+    });
+    deletedMap = pruned;
+    try { localStorage.setItem(DELETED_MAP_KEY, JSON.stringify(deletedMap)); } catch (e) {}
+  }
+  function markDeletedIds(ids) {
+    const now = Date.now();
+    ids.forEach(id => { if (id) deletedMap[id] = now; });
+    persistDeletedMap();
+  }
+  function unmarkDeletedIds(ids) {
+    let changed = false;
+    ids.forEach(id => { if (id && deletedMap[id]) { delete deletedMap[id]; changed = true; } });
+    if (changed) persistDeletedMap();
+  }
   const idbDirtyGroups = new Set();
   const IDB_GRP_PREFIX = 'rev_grp_';
   const GIST_CHUNK_BYTES = 900 * 1024; // 900KB 단위 자동 분할 (GitHub Gist 1MB 잘림 방지)
@@ -1121,6 +1165,7 @@
     } else {
       Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
     }
+    persistDirtyGroups();
     clearTimeout(localSaveTimer);
     localSaveTimer = setTimeout(() => { flushLocalSave(); }, 350);
     if (push) scheduleCloudPush();
@@ -1135,6 +1180,7 @@
     } else {
       Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
     }
+    persistDirtyGroups();
     clearTimeout(localSaveTimer);
     localSaveTimer = null;
     await flushLocalSave();
@@ -1191,13 +1237,17 @@
     if (last.kind === 'delete') {
       const existingIds = new Set(items.map(x => x.id));
       const touchedGroups = new Set();
+      const restoredIds = [];
       last.entries.forEach(({ idx, item }) => {
         if (!item || existingIds.has(item.id)) return;
         const pos = Math.max(0, Math.min(items.length, idx));
+        item.updatedAt = Date.now();
         items.splice(pos, 0, item);
         existingIds.add(item.id);
+        restoredIds.push(item.id);
         if (item.group) touchedGroups.add(item.group);
       });
+      unmarkDeletedIds(restoredIds);
       touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
       saveItemsNow(true);
       renderSubBar();
@@ -1921,6 +1971,7 @@
     const inAnyDrill = (missionMode || pendingReviewMode || todayReviewMode || dueReviewMode);
     if (missionMode) {
       it.status = st;
+      it.updatedAt = Date.now();
       if (st === 3) it.missCount = prevMiss + 1;
       else if (st === 2) it.confCount = prevConf + 1;
       const spMsg = applySpacedTransition(it, st);
@@ -1948,6 +1999,7 @@
     if (next === 3) it.missCount = prevMiss + 1;
     else if (next === 2) it.confCount = prevConf + 1;
     it.status = next;
+    it.updatedAt = Date.now();
     const spMsg = applySpacedTransition(it, next);
     if (inAnyDrill) {
       if (next === 4) {
@@ -2279,6 +2331,7 @@
           val = clone.innerHTML;
         }
         it[field] = val;
+        it.updatedAt = Date.now();
         // 타이핑 중에는 로컬 IndexedDB만 저장하고, 클라우드 업로드는 blur 시 1회만 수행
         saveItems(false, it.group);
         if (field === 'memo') {
@@ -2451,7 +2504,7 @@
       const oldGroup = it ? it.group : null;
       // ⭕/🔺/❌ 횟수를 모두 0/0/0으로 저장하면 미체크(📘 학습) 상태로 자동 초기화
       if (data.okCount === 0 && data.confCount === 0 && data.missCount === 0) data.status = 1;
-      if (it) Object.assign(it, data);
+      if (it) { Object.assign(it, data); it.updatedAt = Date.now(); }
       if (oldGroup && oldGroup !== data.group) dirtyGroups.add(oldGroup);
       saveItems(true, data.group);
       showToast('✅ 항목이 수정되었습니다.');
@@ -2461,6 +2514,7 @@
         status: 1,
         reviewStage: 0,
         firstStudyDate: addToTodayDefault ? localMMDD() : '',
+        updatedAt: Date.now(),
         ...data
       };
       if (bulkPos === 'bottom') items.push(newIt);
@@ -2501,6 +2555,7 @@
     lastDeletedSnapshot = { entries: [{ idx, item: target }] };
     pushUndo({ kind: 'delete', entries: [{ idx, item: target }] });
     items.splice(idx, 1);
+    markDeletedIds([id]);
     openCardIds.delete(id);
     todayReviewIds.delete(id); saveTodayIds();
     pendingReviewIds.delete(id); savePendingIds();
@@ -2576,6 +2631,7 @@
     refreshTodayBtn();
     refreshDueBtn();
     items = items.filter(x => !delIds.has(x.id));
+    markDeletedIds(Array.from(delIds));
     touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
     saveItemsNow(true);
     renderSubBar();
@@ -2778,6 +2834,7 @@
         pushUndo({ kind: 'edit', id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
         const val = extractCleanFieldHtml(st.host, field);
         it[field] = val;
+        it.updatedAt = Date.now();
         saveItems(true, it.group);
         if (field === 'memo') {
           document.querySelectorAll(`[data-id="${id}"][data-field="memo"]`).forEach(o => { if (o !== st.host) o.innerHTML = val; });
@@ -3125,6 +3182,7 @@
           confCount: 0,
           reviewStage: 0,
           firstStudyDate: addToTodayDefault ? localMMDD() : '',
+          updatedAt: now,
           title: hl(row.q),
           issue: '',
           memo: memoHtml,
@@ -3185,6 +3243,101 @@
     document.getElementById('backupMsg').textContent = '';
     document.getElementById('backupModal').classList.add('show');
   }
+  function cleanTextForPdf(html) {
+    if (!html) return '';
+    return String(html).replace(/\u200B/g, '');
+  }
+
+  function exportCurrentToPdf() {
+    const q = (document.getElementById('searchInput').value || '').toLowerCase();
+    const ordered = getOrderedItems();
+    const list = ordered.filter(it => {
+      if (dueReviewMode && !dueSessionIds.has(it.id)) return false;
+      if (todayReviewMode && !todayReviewIds.has(it.id)) return false;
+      if (pendingReviewMode && !(pendingReviewIds.has(it.id) && (normStatus(it.status) === 3 || normStatus(it.status) === 2))) return false;
+      if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
+      if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
+        const s = (it.sub || '').trim();
+        if (currentSub === '__NONE__' ? s !== '' : s !== currentSub) return false;
+      }
+      if (currentType !== 'ALL') {
+        const tp = normType(it.type);
+        if (currentType === '__NONE__' ? tp !== '' : tp !== currentType) return false;
+      }
+      const st = normStatus(it.status);
+      if (!pendingReviewMode && !todayReviewMode && !dueReviewMode) {
+        if (statusFilter === '1' && st !== 1) return false;
+        if (statusFilter === '4' && st !== 4) return false;
+        if (statusFilter === '2' && st !== 2) return false;
+        if (statusFilter === '3' && st !== 3) return false;
+        if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      }
+      if (q) {
+        const blob = `${it.group} ${it.sub || ''} ${it.type || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
+        if (!blob.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) {
+      showToast('PDF로 내보낼 항목이 없습니다.');
+      return;
+    }
+    const scopeParts = [];
+    scopeParts.push(currentGroup === 'ALL' ? '전체 과목' : currentGroup);
+    if (currentGroup !== 'ALL' && currentSub !== 'ALL') scopeParts.push(currentSub === '__NONE__' ? '세부 미지정' : currentSub);
+    if (currentType !== 'ALL') scopeParts.push(currentType === '__NONE__' ? '유형 미지정' : currentType);
+    if (dueReviewMode) scopeParts.push('예정 복습');
+    else if (todayReviewMode) scopeParts.push('바로 복습');
+    else if (pendingReviewMode) scopeParts.push('누적복습');
+    else if (statusFilter === '1') scopeParts.push('학습');
+    else if (statusFilter === '4') scopeParts.push('O');
+    else if (statusFilter === '2') scopeParts.push('△');
+    else if (statusFilter === '3') scopeParts.push('X');
+    else if (statusFilter === '23') scopeParts.push('△·X');
+    const scopeTitle = scopeParts.join(' · ');
+    const todayStr = localMMDD();
+    const rowsHtml = list.map((it, idx) => {
+      const badge = (it.sub || '').trim() || it.group;
+      const tp = normType(it.type);
+      const tHtml = cleanTextForPdf(it.title || '');
+      const aRaw = it.memo || it.body || '';
+      const aHtml = cleanTextForPdf(aRaw);
+      const meta = [badge, tp, it.source ? cleanTextForPdf(it.source) : ''].filter(Boolean).join(' · ');
+      return `<div class="pdf-item">
+        <div class="pdf-q"><span class="pdf-num">${idx + 1}.</span> <span class="pdf-tag">[${escapeHtml(meta)}]</span> ${tHtml}</div>
+        ${aHtml ? `<div class="pdf-a">${aHtml}</div>` : ''}
+      </div>`;
+    }).join('');
+    const docHtml = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>${escapeHtml(scopeTitle)} (${list.length}건)</title>
+      <style>
+        @page { size: A4; margin: 14mm 12mm; }
+        * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: #111; line-height: 1.5; font-size: 10.5pt; margin: 0; padding: 0; }
+        h1 { font-size: 14pt; margin: 0 0 4px; border-bottom: 1.5px solid #222; padding-bottom: 6px; }
+        .sub { font-size: 8.5pt; color: #555; margin-bottom: 12px; }
+        .pdf-item { border-bottom: 1px solid #ddd; padding: 7px 0 8px; break-inside: avoid; page-break-inside: avoid; }
+        .pdf-q { font-weight: 700; margin-bottom: 3px; }
+        .pdf-num { color: #222; }
+        .pdf-tag { font-weight: 600; color: #444; font-size: 9pt; }
+        .pdf-a { font-weight: 400; color: #222; padding-left: 14px; font-size: 9.8pt; white-space: normal; }
+        mark, mark.hl { background: #fef08a !important; color: #111 !important; padding: 0 2px; border-radius: 2px; }
+      </style>
+    </head><body>
+      <h1>${escapeHtml(scopeTitle)} (${list.length}건)</h1>
+      <div class="sub">출력일: ${todayStr} · 형광펜 포함본</div>
+      ${rowsHtml}
+      <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 200); };<\/script>
+    </body></html>`;
+    const w = window.open('', '_blank');
+    if (!w) {
+      showToast('⚠️ 팝업이 차단되었습니다. 브라우저 팝업 허용 후 다시 눌러주세요.', 4000);
+      return;
+    }
+    w.document.open();
+    w.document.write(docHtml);
+    w.document.close();
+  }
+
   function closeBackupModal() { document.getElementById('backupModal').classList.remove('show'); }
   function copyReviewBackup() {
     const payload = JSON.stringify({ version: 1, updatedAt: Date.now(), items });
@@ -3393,7 +3546,7 @@
     pendingReviewIds.forEach(pid => { if (gIdSet.has(pid)) groupPendingIds.push(pid); });
     todayReviewIds.forEach(tid => { if (gIdSet.has(tid)) groupTodayIds.push(tid); });
     const lastFn = chunkFileName(baseName, partIdx++);
-    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, pendingIds: groupPendingIds, todayIds: groupTodayIds, items: bucket }) };
+    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, pendingIds: groupPendingIds, todayIds: groupTodayIds, deletedMap, items: bucket }) };
     names.push(lastFn);
     // 이전에 더 많은 파트로 쪼개져 있었으면 남는 옛날 파트 자동 정리(null)
     const prev = remotePartFilesByGroup[groupName] || [];
@@ -3475,6 +3628,7 @@
         throw err;
       }
       targets.forEach(g => dirtyGroups.delete(g));
+      persistDirtyGroups();
       syncFirstDirtyTs = 0;
       syncFailCount = 0;
       syncNextAllowedTs = 0;
@@ -3524,6 +3678,7 @@
       const remotePendingSet = new Set();
       let hasTodayField = false;
       const remoteTodaySet = new Set();
+      const remoteDeletedMap = {};
       const merged = [];
       const seenIds = new Set();
       let maxRemoteTs = 0;
@@ -3564,6 +3719,12 @@
                 hasTodayField = true;
                 rem.todayIds.forEach(tid => { if (tid) remoteTodaySet.add(tid); });
               }
+              if (rem.deletedMap && typeof rem.deletedMap === 'object') {
+                Object.entries(rem.deletedMap).forEach(([dk, dv]) => {
+                  const dt = Number(dv || 0);
+                  if (dk && dt > (remoteDeletedMap[dk] || 0)) remoteDeletedMap[dk] = dt;
+                });
+              }
               maxRemoteTs = Math.max(maxRemoteTs, Number(rem.updatedAt || 0));
             } catch (e) { parseErrors++; console.warn('Gist parse error:', fn, e); }
           }
@@ -3601,7 +3762,84 @@
       }
 
       const localTs = lastSavedTs || Number(localStorage.getItem(REVIEW_UPDATED_KEY) || 0);
-      if (manual || maxRemoteTs > localTs) {
+      // 삭제 tombstone 병합 (양쪽 중 더 늦은 삭제 시각 보존)
+      Object.entries(remoteDeletedMap).forEach(([dk, dt]) => {
+        if (dt > (deletedMap[dk] || 0)) deletedMap[dk] = dt;
+      });
+      persistDeletedMap();
+      const hasOfflineDirty = dirtyGroups.size > 0;
+      if (hasOfflineDirty) {
+        // 오프라인 미전송 내역이 있으면 통째 덮어쓰기 대신 문항별 안전 병합 (양쪽 기록 보존 + 삭제 부활 방지)
+        const remMap = new Map();
+        merged.forEach(r => { if (r && r.id) remMap.set(r.id, r); });
+        const out = [];
+        const usedIds = new Set();
+        const isDeletedAfter = (it) => {
+          const dTs = deletedMap[it.id] || 0;
+          return dTs > 0 && dTs >= Number(it.updatedAt || 0);
+        };
+        const mergePair = (loc, rem) => {
+          const lt = Number(loc.updatedAt || 0);
+          const rt = Number(rem.updatedAt || 0);
+          const locDirty = dirtyGroups.has(loc.group);
+          const base = (lt > rt || (lt === rt && locDirty)) ? { ...rem, ...loc } : { ...loc, ...rem };
+          base.missCount = Math.max(Number(loc.missCount || 0), Number(rem.missCount || 0));
+          base.confCount = Math.max(Number(loc.confCount || 0), Number(rem.confCount || 0));
+          const lf = loc.firstStudyDate || '';
+          const rf = rem.firstStudyDate || '';
+          if (lf && rf) base.firstStudyDate = (diffDaysMMDD(lf, rf) >= 0) ? lf : rf;
+          else base.firstStudyDate = lf || rf || '';
+          if (Number(base.status) === 4 && Number(loc.status) === 4 && Number(rem.status) === 4) {
+            base.reviewStage = Math.max(Number(loc.reviewStage || 0), Number(rem.reviewStage || 0));
+          }
+          base.updatedAt = Math.max(lt, rt);
+          return base;
+        };
+        items.forEach(loc => {
+          if (!loc || !loc.id || usedIds.has(loc.id)) return;
+          const rem = remMap.get(loc.id);
+          if (rem) {
+            const mIt = mergePair(loc, rem);
+            if (!isDeletedAfter(mIt)) out.push(mIt);
+            usedIds.add(loc.id);
+          } else if (dirtyGroups.has(loc.group) && !isDeletedAfter(loc)) {
+            out.push(loc);
+            usedIds.add(loc.id);
+          }
+        });
+        merged.forEach(rem => {
+          if (rem && rem.id && !usedIds.has(rem.id)) {
+            if (!isDeletedAfter(rem)) out.push(rem);
+            usedIds.add(rem.id);
+          }
+        });
+        items = out;
+        if (hasPendingField) remotePendingSet.forEach(id => pendingReviewIds.add(id));
+        if (hasTodayField) remoteTodaySet.forEach(id => todayReviewIds.add(id));
+        // 최신 병합 상태 기준: 이미 통과(⭕)한 건 누적복습에서 제거, 이미 체크(⭕/🔺/❌)된 건 바로 복습에서 제거
+        const aliveMap = new Map();
+        items.forEach(x => aliveMap.set(x.id, x));
+        pendingReviewIds.forEach(id => {
+          const x = aliveMap.get(id);
+          if (!x || normStatus(x.status) === 4) pendingReviewIds.delete(id);
+        });
+        todayReviewIds.forEach(id => {
+          const x = aliveMap.get(id);
+          if (!x || normStatus(x.status) !== 1) todayReviewIds.delete(id);
+        });
+        savePendingIds(); refreshPendingBtn();
+        saveTodayIds(); refreshTodayBtn();
+        pruneOrphanReviewIds();
+        lastSavedTs = Date.now();
+        Object.keys(GROUP_SYNC_FILES).forEach(g => idbDirtyGroups.add(g));
+        await flushLocalSave();
+        refreshSyncBtn();
+        renderSubBar();
+        renderAll();
+        showToast('🔄 오프라인 기록 + 클라우드 기록 자동 병합 완료!', 3200);
+        if (manual && msg) msg.textContent = '✅ 오프라인 내역과 클라우드 내역을 문항별로 병합했습니다. 곧 자동 업로드됩니다.';
+        scheduleCloudPush();
+      } else if (manual || maxRemoteTs > localTs) {
         items = merged;
         if (hasPendingField) {
           pendingReviewIds = remotePendingSet;
@@ -3616,6 +3854,7 @@
         pruneOrphanReviewIds();
         lastSavedTs = maxRemoteTs || Date.now();
         dirtyGroups.clear();
+        persistDirtyGroups();
         clearTimeout(syncTimer);
         syncTimer = null;
         syncFirstDirtyTs = 0;
