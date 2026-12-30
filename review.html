@@ -344,8 +344,24 @@
     gap: 6px;
     font-size: 0.9em;
   }
-  .toc-item.is-confused { background: rgba(217, 119, 6, 0.07); }
-  .toc-item.is-missed { background: rgba(220, 38, 38, 0.07); }
+  .toc-item.is-confused {
+    background: rgba(217, 119, 6, 0.09);
+    border-left: 4px solid #f59e0b;
+    padding-left: 8px;
+  }
+  .toc-item.is-missed {
+    background: rgba(220, 38, 38, 0.14);
+    border-left: 4px solid #ef4444;
+    padding-left: 8px;
+  }
+  body.dark-mode .toc-item.is-confused {
+    background: rgba(245, 158, 11, 0.16);
+    border-left: 4px solid #fbbf24;
+  }
+  body.dark-mode .toc-item.is-missed {
+    background: rgba(239, 68, 68, 0.22);
+    border-left: 4px solid #f87171;
+  }
   .toc-item.just-visited {
     background: rgba(124, 58, 237, 0.12);
     border-left: 3px solid var(--accent-color);
@@ -405,17 +421,22 @@
   }
   .toc-memo {
     margin-top: 4px;
-    padding: 5px 8px;
+    padding: 8px 10px 10px;
     background: rgba(16, 185, 129, 0.08);
     border-left: 3px solid #10b981;
     border-radius: 4px;
-    font-size: calc(13.5px * var(--font-scale));
-    line-height: 1.55;
+    font-size: calc(14px * var(--font-scale));
+    line-height: 1.45;
     color: var(--text-color);
     white-space: pre-wrap;
     word-break: normal;
+    overflow-wrap: break-word;
     outline: none;
-    min-height: 24px;
+    min-height: 30px;
+    display: block;
+    box-sizing: border-box;
+    -webkit-user-select: text;
+    user-select: text;
   }
   .toc-memo *, .memo-box * {
     font-size: inherit !important;
@@ -1401,18 +1422,36 @@
   }
 
   function setStatusFilter(mode) {
-    statusFilter = (mode === 'ALL' || statusFilter === mode) ? 'ALL' : mode;
-    if (statusFilter !== '23') weakSort = false;
     renderLimit = PAGE_SIZE;
-    // 📘 학습 필터로 진입할 때는 자동으로 섞고, ↺ 원순서 버튼으로 복귀 가능
-    if (statusFilter === '1') {
-      weakSort = false;
-      const ids = items.map(it => it.id);
-      for (let i = ids.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [ids[i], ids[j]] = [ids[j], ids[i]];
+    if (mode === '4' || mode === '2' || mode === '3') {
+      if (statusFilter !== mode) {
+        statusFilter = mode;
+        weakSort = false;
+      } else if (!weakSort) {
+        weakSort = true;
+        const arr = [...items];
+        for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+        arr.sort((a, b) => weakScoreItem(b) - weakScoreItem(a));
+        shuffledOrder = arr.map(x => x.id);
+        showToast('🔥 취약순 정렬 적용! (한 번 더 누르면 해제)');
+      } else {
+        statusFilter = 'ALL';
+        weakSort = false;
+        shuffledOrder = null;
       }
-      shuffledOrder = ids;
+    } else {
+      statusFilter = (mode === 'ALL' || statusFilter === mode) ? 'ALL' : mode;
+      if (statusFilter !== '23') weakSort = false;
+      // 📘 학습 필터로 진입할 때는 자동으로 섞고, ↺ 원순서 버튼으로 복귀 가능
+      if (statusFilter === '1') {
+        weakSort = false;
+        const ids = items.map(it => it.id);
+        for (let i = ids.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        shuffledOrder = ids;
+      }
     }
     const toggleBtn = (id, m) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', statusFilter === m); };
     toggleBtn('filterAllBtn', 'ALL');
@@ -1481,6 +1520,7 @@
 
   function toggleMissionMode() {
     missionMode = !missionMode;
+    clearDrillRequeue();
     renderLimit = PAGE_SIZE;
     missionDoneIds.clear();
     if (missionMode) {
@@ -1625,6 +1665,7 @@
       return;
     }
     pendingReviewMode = !pendingReviewMode;
+    clearDrillRequeue();
     if (pendingReviewMode) todayReviewMode = false;
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
@@ -1672,12 +1713,26 @@
       return;
     }
     todayReviewMode = !todayReviewMode;
+    clearDrillRequeue();
     if (todayReviewMode) pendingReviewMode = false;
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
     refreshTodayBtn();
     renderAll();
     showToast(todayReviewMode ? `📅 당일 복습 시작 (${todayReviewIds.size}건) — 체크하면 목록에서 빠집니다.` : '당일 복습 보기를 종료했습니다.');
+  }
+
+  let drillRequeueSeq = 0;
+  const drillRequeueMap = {}; // { id: seq } — 틀린(❌/🔺) 항목을 현재 큐 맨 아래로 보내는 순서 기록
+  function requeueDrillItem(id) {
+    drillRequeueMap[id] = ++drillRequeueSeq;
+    if (Array.isArray(shuffledOrder)) {
+      shuffledOrder = shuffledOrder.filter(x => x !== id);
+      shuffledOrder.push(id);
+    }
+  }
+  function clearDrillRequeue() {
+    Object.keys(drillRequeueMap).forEach(k => delete drillRequeueMap[k]);
   }
 
   function setStatusDirect(id, st, ev) {
@@ -1688,45 +1743,43 @@
     const prevOk = Number(it.okCount || 0);
     const prevConf = Number(it.confCount || 0);
     const prevMiss = Number(it.missCount || 0);
+    const inAnyDrill = (missionMode || pendingReviewMode || todayReviewMode);
     if (missionMode) {
       it.status = st;
-      if (st === 4) it.okCount = prevOk + 1;
-      else if (st === 3) it.missCount = prevMiss + 1;
+      if (st === 3) it.missCount = prevMiss + 1;
       else if (st === 2) it.confCount = prevConf + 1;
-      missionDoneIds.add(id);
-      if (todayReviewMode) {
-        todayReviewIds.delete(id);
-        saveTodayIds();
-        refreshTodayBtn();
-      }
-      if (pendingReviewMode) {
-        pendingReviewIds.delete(id);
-        savePendingIds();
-        refreshPendingBtn();
+      if (st === 4) {
+        missionDoneIds.add(id);
+        delete drillRequeueMap[id];
+        if (todayReviewMode) { todayReviewIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
+        if (pendingReviewMode) { pendingReviewIds.delete(id); savePendingIds(); refreshPendingBtn(); }
       } else {
-        markPendingIfFocus(id, st);
+        // ❌/🔺는 지우지 않고 맨 아래(큐 끝)에 다시 넣기 (Anki 방식)
+        requeueDrillItem(id);
+        if (!pendingReviewMode) markPendingIfFocus(id, st);
+        showToast(st === 3 ? '❌ 맨 아래에 다시 넣었습니다!' : '🔺 맨 아래에 다시 넣었습니다!', 1200);
       }
-      recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: st, prevOk, prevConf, prevMiss, wasMissionDone: true });
+      recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: st, prevOk, prevConf, prevMiss, wasMissionDone: (st === 4) });
       saveItems(true, it.group);
       renderAll();
       return;
     }
-    const next = (prevStatus === st) ? 1 : st;
-    if (next !== prevStatus) {
-      if (next === 4) it.okCount = prevOk + 1;
-      else if (next === 3) it.missCount = prevMiss + 1;
-      else if (next === 2) it.confCount = prevConf + 1;
-    }
+    // 같은 상태 버튼을 다시 눌러도 취소되지 않고 ❌/🔺 횟수가 누적됨 (⭕는 필터용 상태만 변경)
+    const next = st;
+    if (next === 3) it.missCount = prevMiss + 1;
+    else if (next === 2) it.confCount = prevConf + 1;
     it.status = next;
-    if (todayReviewMode) {
-      todayReviewIds.delete(id);
-      saveTodayIds();
-      refreshTodayBtn();
-    }
-    if (pendingReviewMode) {
-      pendingReviewIds.delete(id);
-      savePendingIds();
-      refreshPendingBtn();
+    if (inAnyDrill) {
+      if (next === 4) {
+        delete drillRequeueMap[id];
+        if (todayReviewMode) { todayReviewIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
+        if (pendingReviewMode) { pendingReviewIds.delete(id); savePendingIds(); refreshPendingBtn(); }
+      } else {
+        // 누적복습/당일복습에서 ❌/🔺는 남긴 채 큐 맨 아래로 재삽입
+        requeueDrillItem(id);
+        if (!pendingReviewMode) markPendingIfFocus(id, next);
+        showToast(next === 3 ? '❌ 맨 아래에 다시 넣었습니다!' : '🔺 맨 아래에 다시 넣었습니다!', 1200);
+      }
     } else {
       markPendingIfFocus(id, next);
     }
@@ -1784,6 +1837,8 @@
   function openAndScroll(id, ev) {
     if (editMode || hlMode) { if (ev) ev.preventDefault(); return; }
     selectTocFocus(id);
+    // 본문 이동은 좌상단 과목/유형 배지를 눌렀을 때만 동작 (나머지 글자는 포커스만 잡기)
+    if (!ev || !ev.target || !ev.target.closest('.toc-badge, .type-badge')) return;
     lastOpenedId = id;
     openCardIds.add(id);
     const card = document.getElementById(id);
@@ -1862,9 +1917,12 @@
     });
 
     if (pendingReviewMode || todayReviewMode) {
-      // 누적복습/당일복습 정렬: ❌(3) 먼저, 🔺(2), 📘(1), ⭕(4) · 같은 상태 내에서는 취약 가중치((미암기×2)+헷갈림) 높은 순
+      // 아직 안 본 항목 먼저(❌→🔺→📘→⭕, 가중치 순), 틀려서 재삽입된 항목은 큐 맨 아래로 순서대로 배치
       const rank = (s) => s === 3 ? 0 : (s === 2 ? 1 : (s === 1 ? 2 : 3));
       visible.sort((a, b) => {
+        const qa = drillRequeueMap[a.id] || 0;
+        const qb = drillRequeueMap[b.id] || 0;
+        if (qa !== qb) return qa - qb;
         const ra = rank(normStatus(a.status));
         const rb = rank(normStatus(b.status));
         if (ra !== rb) return ra - rb;
@@ -1899,7 +1957,7 @@
     const editAttr = editMode ? 'contenteditable="true"' : 'contenteditable="false"';
     tocList.innerHTML = pageItems.map(it => {
       const st = normStatus(it.status);
-      const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+      const badge = (it.sub || '').trim() || it.group;
       const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
       const issueHtml = it.issue ? `<div class="toc-issue editable" data-id="${it.id}" data-field="issue" ${editAttr}>📌 ${it.issue}</div>` : '';
       const jumpBtnHtml = q ? `<button type="button" class="mini-ans-btn" title="검색을 풀고 원순서의 이 위치로 이동" onclick="jumpToOriginalPos('${it.id}', event)">📍 위치</button>` : '';
@@ -1930,7 +1988,7 @@
 
     casesList.innerHTML = pageItems.map(it => {
       const st = normStatus(it.status);
-      const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+      const badge = (it.sub || '').trim() || it.group;
       const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
       const openCls = openCardIds.has(it.id) ? 'is-open' : '';
       const issuePrev = it.issue ? `<div class="card-issue-preview editable" data-id="${it.id}" data-field="issue" ${editAttr}>📌 쟁점: ${it.issue}</div>` : '';
@@ -2035,7 +2093,7 @@
             }
           });
         } else if (field === 'title') {
-          const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+          const badge = (it.sub || '').trim() || it.group;
           document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(other => {
             if (other !== el) {
               if (other.classList.contains('toc-title-link')) other.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
@@ -2192,6 +2250,8 @@
     if (editingItemId) {
       const it = items.find(x => x.id === editingItemId);
       const oldGroup = it ? it.group : null;
+      // ⭕/🔺/❌ 횟수를 모두 0/0/0으로 저장하면 미체크(📘 학습) 상태로 자동 초기화
+      if (data.okCount === 0 && data.confCount === 0 && data.missCount === 0) data.status = 1;
       if (it) Object.assign(it, data);
       if (oldGroup && oldGroup !== data.group) dirtyGroups.add(oldGroup);
       saveItems(true, data.group);
@@ -2294,9 +2354,12 @@
     btn.classList.toggle('active', hlMode);
     document.body.classList.toggle('hl-mode', hlMode);
     btn.blur();
-    if (!hlMode) document.body.classList.remove('hl-touch-active');
+    if (!hlMode) {
+      document.body.classList.remove('hl-touch-active');
+      if (dirtyGroups.size > 0) scheduleCloudPush();
+    }
     if (hlMode && editMode) toggleEditMode();
-    if (hlMode) showToast('🖍️ 형광펜 ON: 드래그/터치로 칠하고, 다시 칠하거나 탭하면 지워집니다!');
+    if (hlMode) showToast('🖍️ 형광펜 ON: 드래그/터치로 칠하고, 끄면 한 번에 동기화됩니다!');
   }
   document.addEventListener('mousedown', () => {
     document.body.classList.remove('hl-touch-active');
@@ -2379,7 +2442,8 @@
     pushUndo({ kind: 'edit', id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
     const val = extractCleanFieldHtml(host, field);
     it[field] = val;
-    saveItems(true, it.group);
+    // 형광펜 모드 중에는 로컬만 즉시 저장해 지연 0% (모드 OFF 시 1회 동기화)
+    saveItems(false, it.group);
     if (field === 'memo') {
       document.querySelectorAll(`[data-id="${id}"][data-field="memo"]`).forEach(o => { if (o !== host) o.innerHTML = val; });
     } else if (field === 'issue') {
@@ -2387,7 +2451,7 @@
         if (o !== host) o.innerHTML = o.classList.contains('card-issue-preview') ? ('📌 쟁점: ' + val) : ('📌 ' + val);
       });
     } else if (field === 'title') {
-      const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+      const badge = (it.sub || '').trim() || it.group;
       document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(o => {
         if (o !== host) {
           if (o.classList.contains('toc-title-link')) o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
@@ -2486,7 +2550,7 @@
             if (o !== st.host) o.innerHTML = o.classList.contains('card-issue-preview') ? ('📌 쟁점: ' + val) : ('📌 ' + val);
           });
         } else if (field === 'title') {
-          const badge = it.sub ? `${it.group} · ${it.sub}` : it.group;
+          const badge = (it.sub || '').trim() || it.group;
           document.querySelectorAll(`[data-id="${id}"][data-field="title"]`).forEach(o => {
             if (o !== st.host) {
               if (o.classList.contains('toc-title-link')) o.innerHTML = `<span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${val}${weakBadgeItem(it)}`;
@@ -2546,6 +2610,11 @@
   }
   document.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    // 목차 답안/제목/임시풀이 수정 중 Tab 키로 본문 첫 항목에 튀는 현상 차단
+    if (ev.key === 'Tab' && ev.target && ev.target.closest && ev.target.closest('.toc-memo, .toc-scratch, .editable')) {
+      ev.preventDefault();
+      return;
+    }
     if (!ev.target || !ev.target.closest || !ev.target.closest('.memo-box, .toc-memo, .editable')) return;
     const k = ev.key;
     // 삭제·이동·기능키 제외, 실제 입력(한글 IME 'Process' 포함) 시점에만 탈출
@@ -3402,6 +3471,11 @@
   }
   document.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    // 목차 답안/제목/임시풀이 수정 중 Tab 키로 본문 첫 항목에 튀는 현상 차단
+    if (ev.key === 'Tab' && ev.target && ev.target.closest && ev.target.closest('.toc-memo, .toc-scratch, .editable')) {
+      ev.preventDefault();
+      return;
+    }
     const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
     const isTyping = (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable));
     const openModal = document.querySelector('.modal-backdrop.show');
@@ -3441,13 +3515,25 @@
         ev.preventDefault();
         const host = ev.target && ev.target.closest ? ev.target.closest('[data-id]') : null;
         const focusId = host ? host.getAttribute('data-id') : kbdFocusId;
+        const tocListEl = document.getElementById('tocList');
+        const savedWinY = window.scrollY;
+        const savedTocY = tocListEl ? tocListEl.scrollTop : 0;
         if (isTyping && ev.target.blur) ev.target.blur();
         if (editMode) toggleEditMode();
         const list = getTocItems();
+        let targetEl = null;
         if (focusId && list.length) {
           const idx = list.findIndex(el => el.getAttribute('data-id') === focusId);
-          if (idx >= 0) setKbdFocusByIndex(idx, false);
+          if (idx >= 0) targetEl = setKbdFocusByIndex(idx, false);
         }
+        // blur / contenteditable 해제 직후 Safari/Chrome의 스크롤 튐 방지
+        window.scrollTo({ top: savedWinY, behavior: 'auto' });
+        if (tocListEl) tocListEl.scrollTop = savedTocY;
+        setTimeout(() => {
+          window.scrollTo({ top: savedWinY, behavior: 'auto' });
+          if (tocListEl) tocListEl.scrollTop = savedTocY;
+          if (targetEl) targetEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+        }, 20);
         showToast('📚 학습 모드로 돌아왔습니다 (↑/↓ 이동 · Space 답안)', 1800);
         return;
       }
