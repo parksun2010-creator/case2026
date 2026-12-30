@@ -2945,19 +2945,19 @@
       return { typeOnly: TYPE_ALIAS[parts[0]] };
     }
     let grp = null, sub = '', type = undefined;
-    const rest = [];
-    parts.forEach((p, idx) => {
-      if (TYPE_ALIAS[p]) { type = TYPE_ALIAS[p]; return; }
-      if (idx === 0 && GROUP_ALIAS[p]) { grp = GROUP_ALIAS[p]; return; }
+    for (let idx = 0; idx < parts.length; idx++) {
+      const p = parts[idx];
+      if (TYPE_ALIAS[p]) { type = TYPE_ALIAS[p]; continue; }
+      if (idx === 0 && GROUP_ALIAS[p]) { grp = GROUP_ALIAS[p]; continue; }
       if (SUB_TO_GROUP[p]) {
         if (!grp) grp = SUB_TO_GROUP[p][0];
         if (!sub) sub = SUB_TO_GROUP[p][1];
-        return;
+        continue;
       }
-      rest.push(p);
-    });
+      // 알 수 없는 일반 단어(예: [특허 - 등록요건], [민법 요약])가 섞여 있으면 섹션 헤더로 오인하지 않음
+      return null;
+    }
     if (!grp) return null;
-    if (!sub && rest.length) sub = rest.join(' ').trim();
     if (grp === '지재법') type = '사례';
     return { group: grp, sub, type };
   }
@@ -2978,7 +2978,7 @@
     return { q: text.trim(), a: '' };
   }
 
-  function parseBulkLines(raw) {
+  function parseBulkLines(raw, switchesOut = null) {
     const defaultGrp = bulkGroup;
     const defaultSub = document.getElementById('bulkSubInput').value.trim();
     let curGrp = defaultGrp;
@@ -3017,6 +3017,9 @@
             if (resolved.typeOnly) {
               curType = (curGrp === '지재법') ? '사례' : resolved.typeOnly;
             } else {
+              if (switchesOut && parsed.length > 0 && resolved.group !== curGrp) {
+                switchesOut.push(`${parsed.length + 1}번째 ${s} → ${resolved.group}`);
+              }
               curGrp = resolved.group;
               curSub = resolved.sub;
               if (resolved.type !== undefined) curType = resolved.type;
@@ -3035,7 +3038,8 @@
   }
 
   function updateBulkPreview() {
-    const arr = parseBulkLines(document.getElementById('bulkTextarea').value);
+    const switches = [];
+    const arr = parseBulkLines(document.getElementById('bulkTextarea').value, switches);
     const msg = document.getElementById('bulkMsg');
     if (!arr.length) { msg.textContent = ''; return; }
     const gCnt = {};
@@ -3047,7 +3051,8 @@
     });
     const gSummary = Object.entries(gCnt).map(([g, c]) => `${g} ${c}`).join(' · ');
     const tSummary = Object.entries(tCnt).map(([t, c]) => `${t} ${c}`).join(' · ');
-    msg.textContent = `📌 총 ${arr.length}건 인식 (${gSummary} | ${tSummary})`;
+    const swNote = switches.length ? ` | 🔀 전환: ${switches.slice(0, 3).join(', ')}${switches.length > 3 ? ` 외 ${switches.length - 3}건` : ''}` : '';
+    msg.textContent = `📌 총 ${arr.length}건 인식 (${gSummary} | ${tSummary})${swNote}`;
   }
 
   let isBulkAdding = false;
