@@ -748,6 +748,7 @@
     <button class="btn btn-focus" id="focusSyncBtn" onclick="toggleFocusSyncMode()" title="켜면 3분마다 1회만 자동 업로드 (연속 학습 시 동기화 오류 0%)">🎧 집중 모드</button>
     <button class="btn" id="pendingReviewBtn" onclick="togglePendingReviewMode()" title="집중 모드 동안 본 항목 모아서 누적 복습하기 (로컬 저장, 동기화 부담 0%)">🔁 누적복습 (0)</button>
     <button class="btn" id="todayReviewBtn" onclick="toggleTodayReviewMode()" title="추가할 때 자동 포함된 당일 복습 항목 모아서 보기">📅 당일 복습 (0)</button>
+    <button class="btn" id="dueReviewBtn" onclick="toggleDueReviewMode()" title="망각곡선 자동 스케줄(D+1 통과 → D+3~5) 도래 항목 모아서 보기">⏰ 예정 복습 (0)</button>
     <button class="btn" id="orderToggleBtn" onclick="toggleOrderMode()" title="눌러서 섞기 ↔ 원순서 전환">🔀 섞기</button>
     <button class="btn" id="toggleAllRevealBtn" onclick="toggleAllReveal()">👁️ 답안/본문 전체 열기</button>
     <button class="btn" onclick="openBulkAddModal()" title="문제 // 정답 일괄 추가 · 백업 · 영역 삭제">📥 일괄 추가</button>
@@ -945,6 +946,10 @@
       <input type="password" id="syncTokenInput" class="form-input" placeholder="ghp_...">
       <label class="form-label">Gist ID</label>
       <input type="text" id="syncGistInput" class="form-input" placeholder="기존 표준판례 Gist ID (비워두면 새로 생성)">
+      <div style="border-top:1px solid var(--border-color);margin:10px 0 8px;padding-top:8px;">
+        <label class="form-label">🗓️ 과목별 시험일 (최초 학습일 `MM-DD` 기준 D+1 · 중간 복습일 자동 계산)</label>
+        <div id="subjectExamDatesInfo" style="font-size:0.8em;color:var(--muted-color);line-height:1.55;"></div>
+      </div>
       <div id="syncModalMsg" style="font-size:0.84em;font-weight:700;color:#059669;margin:6px 0;min-height:1.1em;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
         <button class="btn btn-ok" onclick="saveSyncConfig()">💾 저장 및 연결</button>
@@ -1666,10 +1671,11 @@
     }
     pendingReviewMode = !pendingReviewMode;
     clearDrillRequeue();
-    if (pendingReviewMode) todayReviewMode = false;
+    if (pendingReviewMode) { todayReviewMode = false; dueReviewMode = false; }
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
     refreshTodayBtn();
+    refreshDueBtn();
     renderAll();
     showToast(pendingReviewMode ? `🔁 누적복습 시작 (${pendingReviewIds.size}건) — 다시 체크하면 목록에서 빠집니다.` : '누적복습 보기를 종료했습니다.');
   }
@@ -1714,12 +1720,180 @@
     }
     todayReviewMode = !todayReviewMode;
     clearDrillRequeue();
-    if (todayReviewMode) pendingReviewMode = false;
+    if (todayReviewMode) { pendingReviewMode = false; dueReviewMode = false; }
     renderLimit = PAGE_SIZE;
     refreshPendingBtn();
     refreshTodayBtn();
+    refreshDueBtn();
     renderAll();
     showToast(todayReviewMode ? `📅 당일 복습 시작 (${todayReviewIds.size}건) — 체크하면 목록에서 빠집니다.` : '당일 복습 보기를 종료했습니다.');
+  }
+
+  // ===== 과목별 시험일 기준 자동 예정 복습 (최초 학습일 MM-DD 기반: D+1 → 중간지점 → 졸업) =====
+  const SUBJECT_EXAM_MMDD = {
+    '공법': '01-12',   // 헌법·행정법
+    '형사': '01-13',   // 형법·형소법
+    '민사': '01-15',   // 민사법(15~16일 중 첫날 기준)
+    '지재법': '01-16'  // 지재법
+  };
+  let dueReviewMode = false;
+  let dueSessionIds = new Set();
+
+  function localMMDD(offsetDays = 0) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    if (offsetDays) d.setDate(d.getDate() + offsetDays);
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function mmddToDate(mmdd) {
+    if (!mmdd || !/^\d{2}-\d{2}$/.test(mmdd)) return null;
+    const m = Number(mmdd.slice(0, 2));
+    const day = Number(mmdd.slice(3, 5));
+    // 7~12월은 2026년, 1~6월은 2027년 (연말→연초 자동 보정)
+    const year = m >= 7 ? 2026 : 2027;
+    return new Date(year, m - 1, day, 12, 0, 0, 0);
+  }
+  function addDaysMMDD(mmdd, days) {
+    const d = mmddToDate(mmdd);
+    if (!d) return '';
+    d.setDate(d.getDate() + days);
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function diffDaysMMDD(fromMMDD, toMMDD) {
+    const a = mmddToDate(fromMMDD);
+    const b = mmddToDate(toMMDD);
+    if (!a || !b) return 0;
+    return Math.round((b - a) / 86400000);
+  }
+  function getExamMMDDForGroup(group) {
+    return SUBJECT_EXAM_MMDD[group] || '01-12';
+  }
+  function calcMidReviewOffset(firstMMDD, group) {
+    const examMMDD = getExamMMDDForGroup(group);
+    const remain = diffDaysMMDD(firstMMDD, examMMDD);
+    // 남은 기간 ≤ 5일(예: 3일 전 학습)은 중간 복습 없이 D+1 → 시험 직전만 수행
+    if (remain <= 5) return 0;
+    // 망각곡선(D+1 이후 2~5일 공백이 최적) + 시험일까지의 잔여 기간 동시 반영
+    let off;
+    if (remain >= 15) off = 6;      // D-15~17 → D+6 (D+1 후 5일 뒤)
+    else if (remain >= 12) off = 5; // D-12~14 → D+5 (D+1 후 4일 뒤)
+    else if (remain >= 9) off = 4;  // D-9~11  → D+4 (D+1 후 3일 뒤)
+    else off = 3;                   // D-6~8   → D+3 (D+1 후 2일 뒤)
+    // 시험 전날·당일과 겹치면(잔여 2일 이하) 중간 복습 생략
+    if (remain - off <= 2) return 0;
+    return off;
+  }
+  function getItemSchedule(it) {
+    const first = it && it.firstStudyDate;
+    if (!first) return null;
+    const d1 = addDaysMMDD(first, 1);
+    const midOff = calcMidReviewOffset(first, it.group);
+    const mid = midOff > 0 ? addDaysMMDD(first, midOff) : '';
+    return { first, d1, mid, midOff, exam: getExamMMDDForGroup(it.group) };
+  }
+  function refreshExamDateUI() {
+    const el = document.getElementById('subjectExamDatesInfo');
+    if (!el) return;
+    const today = localMMDD();
+    el.innerHTML = Object.entries(SUBJECT_EXAM_MMDD).map(([g, ex]) => {
+      const rem = diffDaysMMDD(today, ex);
+      if (rem < 0) return `• <b>${g}</b> (${ex}): <span style="opacity:0.6;">시험 종료 (예정 복습 자동 제외)</span>`;
+      const off = calcMidReviewOffset(today, g);
+      const midStr = off > 0 ? `중간 ${addDaysMMDD(today, off)} (+${off}일)` : '중간 생략(직전 직행)';
+      return `• <b>${g}</b> (${ex}, D-${rem}): 오늘 학습 시 D+1(${addDaysMMDD(today, 1)}) → ${midStr}`;
+    }).join('<br>');
+  }
+  function getDueReason(it, todayMMDD) {
+    if (!it || !it.firstStudyDate) return '';
+    const stg = Number(it.reviewStage || 0);
+    if (stg >= 3) return '';
+    const sc = getItemSchedule(it);
+    if (!sc) return '';
+    // 시험일이 지난 과목은 예정 복습에서 자동 제외 (시험 당일 아침까지는 유지)
+    if (diffDaysMMDD(todayMMDD, sc.exam) < 0) return '';
+    if (stg < 2 && diffDaysMMDD(sc.d1, todayMMDD) >= 0) return 'D+1';
+    if (stg === 2 && sc.mid && diffDaysMMDD(sc.mid, todayMMDD) >= 0) return '중간';
+    return '';
+  }
+  function countDueItems() {
+    const today = localMMDD();
+    let cnt = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (getDueReason(items[i], today)) cnt++;
+    }
+    return cnt;
+  }
+  function refreshDueBtn() {
+    const b = document.getElementById('dueReviewBtn');
+    if (!b) return;
+    const cnt = dueReviewMode ? dueSessionIds.size : countDueItems();
+    b.classList.toggle('active', dueReviewMode);
+    b.textContent = dueReviewMode ? `⏰ 예정 복습 중 (${cnt})` : `⏰ 예정 복습 (${cnt})`;
+    b.style.opacity = (cnt > 0 || dueReviewMode) ? '1' : '0.6';
+  }
+  function toggleDueReviewMode() {
+    if (!dueReviewMode) {
+      const today = localMMDD();
+      dueSessionIds = new Set(items.filter(it => !!getDueReason(it, today)).map(it => it.id));
+      if (dueSessionIds.size === 0) {
+        showToast(`⏰ 오늘(${today}) 도래한 D+1 / 중간 복습이 없습니다!`);
+        return;
+      }
+      dueReviewMode = true;
+      pendingReviewMode = false;
+      todayReviewMode = false;
+    } else {
+      dueReviewMode = false;
+      dueSessionIds.clear();
+    }
+    clearDrillRequeue();
+    renderLimit = PAGE_SIZE;
+    refreshPendingBtn();
+    refreshTodayBtn();
+    refreshDueBtn();
+    renderAll();
+    showToast(dueReviewMode ? `⏰ 예정 복습 시작 (${dueSessionIds.size}건) — ⭕ 통과 시 다음 주기 자동 이동!` : '예정 복습 보기를 종료했습니다.');
+  }
+  function applySpacedTransition(it, st) {
+    const today = localMMDD();
+    // 최초 학습일(MM-DD)은 한 번 찍히면 유지 (년도·시간 저장 X)
+    if (!it.firstStudyDate) it.firstStudyDate = today;
+    const sc = getItemSchedule(it);
+    if (st === 2 || st === 3) {
+      // 틀리거나 애매하면 누적복습 유지 + D+1 단계로 리셋(최초 학습일은 보존)
+      if (Number(it.reviewStage || 0) >= 2) it.reviewStage = 1;
+      return '';
+    }
+    if (st === 4) {
+      const stage = Number(it.reviewStage || 0);
+      if (stage === 0) {
+        if (sc && diffDaysMMDD(sc.d1, today) >= 0) {
+          if (sc.mid) {
+            it.reviewStage = 2;
+            return `D+1 통과 → 중간(${sc.mid}) 예정`;
+          } else {
+            it.reviewStage = 3;
+            return `D+1 통과 → 🎓 졸업 (시험 직전만 확인)`;
+          }
+        }
+        it.reviewStage = 1;
+        return sc ? `최초(${sc.first}) → 내일 D+1(${sc.d1})` : '';
+      }
+      if (stage === 1 && diffDaysMMDD(sc.d1, today) >= 0) {
+        if (sc.mid) {
+          it.reviewStage = 2;
+          return `D+1 통과 → 중간(${sc.mid}) 예정`;
+        } else {
+          it.reviewStage = 3;
+          return `D+1 통과 → 🎓 졸업 (시험 직전만 확인)`;
+        }
+      }
+      if (stage === 2 && sc.mid && diffDaysMMDD(sc.mid, today) >= 0) {
+        it.reviewStage = 3;
+        return `중간 통과 → 🎓 졸업!`;
+      }
+    }
+    return '';
   }
 
   let drillRequeueSeq = 0;
@@ -1743,16 +1917,19 @@
     const prevOk = Number(it.okCount || 0);
     const prevConf = Number(it.confCount || 0);
     const prevMiss = Number(it.missCount || 0);
-    const inAnyDrill = (missionMode || pendingReviewMode || todayReviewMode);
+    const inAnyDrill = (missionMode || pendingReviewMode || todayReviewMode || dueReviewMode);
     if (missionMode) {
       it.status = st;
       if (st === 3) it.missCount = prevMiss + 1;
       else if (st === 2) it.confCount = prevConf + 1;
+      const spMsg = applySpacedTransition(it, st);
       if (st === 4) {
         missionDoneIds.add(id);
         delete drillRequeueMap[id];
         if (todayReviewMode) { todayReviewIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
         if (pendingReviewMode) { pendingReviewIds.delete(id); savePendingIds(); refreshPendingBtn(); }
+        if (dueReviewMode) { dueSessionIds.delete(id); }
+        if (spMsg) showToast(`⭕ ${spMsg}`, 1400);
       } else {
         // ❌/🔺는 지우지 않고 맨 아래(큐 끝)에 다시 넣기 (Anki 방식)
         requeueDrillItem(id);
@@ -1760,6 +1937,7 @@
         showToast(st === 3 ? '❌ 맨 아래에 다시 넣었습니다!' : '🔺 맨 아래에 다시 넣었습니다!', 1200);
       }
       recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: st, prevOk, prevConf, prevMiss, wasMissionDone: (st === 4) });
+      refreshDueBtn();
       saveItems(true, it.group);
       renderAll();
       return;
@@ -1769,20 +1947,25 @@
     if (next === 3) it.missCount = prevMiss + 1;
     else if (next === 2) it.confCount = prevConf + 1;
     it.status = next;
+    const spMsg = applySpacedTransition(it, next);
     if (inAnyDrill) {
       if (next === 4) {
         delete drillRequeueMap[id];
         if (todayReviewMode) { todayReviewIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
         if (pendingReviewMode) { pendingReviewIds.delete(id); savePendingIds(); refreshPendingBtn(); }
+        if (dueReviewMode) { dueSessionIds.delete(id); }
+        if (spMsg) showToast(`⭕ ${spMsg}`, 1400);
       } else {
-        // 누적복습/당일복습에서 ❌/🔺는 남긴 채 큐 맨 아래로 재삽입
+        // 누적복습/당일복습/예정복습에서 ❌/🔺는 남긴 채 큐 맨 아래로 재삽입
         requeueDrillItem(id);
         if (!pendingReviewMode) markPendingIfFocus(id, next);
         showToast(next === 3 ? '❌ 맨 아래에 다시 넣었습니다!' : '🔺 맨 아래에 다시 넣었습니다!', 1200);
       }
     } else {
       markPendingIfFocus(id, next);
+      if (spMsg && next === 4) showToast(`⭕ ${spMsg}`, 1400);
     }
+    refreshDueBtn();
     recordStatusLog({ id, titlePlain: stripPlainTitle(it.title), prevStatus, newStatus: next, prevOk, prevConf, prevMiss, wasMissionDone: false });
     saveItems(true, it.group);
     renderAll();
@@ -1871,6 +2054,7 @@
 
     // 대영역/세부영역/시험유형/누적복습 필터된 목록 기준 카운트 계산
     const inScope = ordered.filter(it => {
+      if (dueReviewMode && !dueSessionIds.has(it.id)) return false;
       if (todayReviewMode) return todayReviewIds.has(it.id);
       if (pendingReviewMode) {
         const st = normStatus(it.status);
@@ -1902,7 +2086,7 @@
     const visible = inScope.filter(it => {
       if (missionMode && missionDoneIds.has(it.id)) return false;
       const st = normStatus(it.status);
-      if (!pendingReviewMode && !todayReviewMode) {
+      if (!pendingReviewMode && !todayReviewMode && !dueReviewMode) {
         if (statusFilter === '1' && st !== 1) return false;
         if (statusFilter === '4' && st !== 4) return false;
         if (statusFilter === '2' && st !== 2) return false;
@@ -1916,7 +2100,7 @@
       return true;
     });
 
-    if (pendingReviewMode || todayReviewMode) {
+    if (pendingReviewMode || todayReviewMode || dueReviewMode) {
       // 아직 안 본 항목 먼저(❌→🔺→📘→⭕, 가중치 순), 틀려서 재삽입된 항목은 큐 맨 아래로 순서대로 배치
       const rank = (s) => s === 3 ? 0 : (s === 2 ? 1 : (s === 1 ? 2 : 3));
       visible.sort((a, b) => {
@@ -1979,7 +2163,7 @@
         </li>`;
     }).join('');
 
-    if (pendingReviewMode || todayReviewMode || missionMode) {
+    if (pendingReviewMode || todayReviewMode || dueReviewMode || missionMode) {
       casesList.innerHTML = '';
       if (cardsMoreWrap) cardsMoreWrap.style.display = 'none';
       bindEditableInputs();
@@ -2257,7 +2441,13 @@
       saveItems(true, data.group);
       showToast('✅ 항목이 수정되었습니다.');
     } else {
-      const newIt = { id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), status: 1, ...data };
+      const newIt = {
+        id: 'rev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        status: 1,
+        reviewStage: 0,
+        firstStudyDate: addToTodayDefault ? localMMDD() : '',
+        ...data
+      };
       if (bulkPos === 'bottom') items.push(newIt);
       else items.unshift(newIt);
       if (addToTodayDefault) {
@@ -2881,6 +3071,8 @@
           status: 1,
           missCount: 0,
           confCount: 0,
+          reviewStage: 0,
+          firstStudyDate: addToTodayDefault ? localMMDD() : '',
           title: hl(row.q),
           issue: '',
           memo: memoHtml,
@@ -2984,6 +3176,7 @@
     const { token, gistId } = getSyncConfig();
     document.getElementById('syncTokenInput').value = token;
     document.getElementById('syncGistInput').value = gistId;
+    refreshExamDateUI();
     document.getElementById('syncModalMsg').textContent = (token && gistId) ? '✅ 연결되어 있습니다. (별도 파일 분리 저장)' : '';
     document.getElementById('syncModal').classList.add('show');
   }
@@ -3368,6 +3561,7 @@
           saveTodayIds();
           refreshTodayBtn();
         }
+        refreshDueBtn();
         lastSavedTs = maxRemoteTs || Date.now();
         dirtyGroups.clear();
         clearTimeout(syncTimer);
@@ -3410,12 +3604,14 @@
     statusFilter = 'ALL';
     pendingReviewMode = false;
     todayReviewMode = false;
+    dueReviewMode = false;
     missionMode = false;
     syncFilterButtonsUI();
     refreshNeedBtnUI();
     refreshOrderToggleBtn();
     refreshPendingBtn();
     refreshTodayBtn();
+    refreshDueBtn();
     saveFilterState();
     // 원순서에서 해당 항목의 실제 인덱스를 찾아 페이지네이션 자동 확장
     const inScope = items.filter(it => {
@@ -3665,7 +3861,9 @@
     refreshSyncBtn();
     refreshPendingBtn();
     refreshTodayBtn();
+    refreshDueBtn();
     refreshTodayToggleUI();
+    refreshExamDateUI();
     // IndexedDB 대영역별 분리 로드 (없으면 구버전 단일 키에서 자동 마이그레이션)
     let hasSplitIdb = false;
     const loadedFromSplit = [];
