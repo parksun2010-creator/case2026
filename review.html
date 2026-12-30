@@ -2472,6 +2472,20 @@
     renderAll();
   }
 
+  function pruneOrphanReviewIds() {
+    const alive = new Set(items.map(x => x.id));
+    let pChanged = false, tChanged = false;
+    pendingReviewIds.forEach(id => { if (!alive.has(id)) { pendingReviewIds.delete(id); pChanged = true; } });
+    todayReviewIds.forEach(id => { if (!alive.has(id)) { todayReviewIds.delete(id); tChanged = true; } });
+    dueSessionIds.forEach(id => { if (!alive.has(id)) dueSessionIds.delete(id); });
+    missionDoneIds.forEach(id => { if (!alive.has(id)) missionDoneIds.delete(id); });
+    if (pChanged) savePendingIds();
+    if (tChanged) saveTodayIds();
+    refreshPendingBtn();
+    refreshTodayBtn();
+    refreshDueBtn();
+  }
+
   function deleteItem(id, ev) {
     if (ev) ev.stopPropagation();
     const idx = items.findIndex(x => x.id === id);
@@ -2482,6 +2496,11 @@
     pushUndo({ kind: 'delete', entries: [{ idx, item: target }] });
     items.splice(idx, 1);
     openCardIds.delete(id);
+    todayReviewIds.delete(id); saveTodayIds();
+    pendingReviewIds.delete(id); savePendingIds();
+    dueSessionIds.delete(id);
+    missionDoneIds.delete(id);
+    refreshPendingBtn(); refreshTodayBtn(); refreshDueBtn();
     if (target && target.group) dirtyGroups.add(target.group);
     saveItems(true, target ? target.group : null);
     renderSubBar();
@@ -2537,7 +2556,19 @@
     lastDeletedSnapshot = { entries };
     pushUndo({ kind: 'delete', entries });
     const touchedGroups = new Set();
-    targets.forEach(x => { if (x.group) touchedGroups.add(x.group); openCardIds.delete(x.id); missionDoneIds.delete(x.id); });
+    targets.forEach(x => {
+      if (x.group) touchedGroups.add(x.group);
+      openCardIds.delete(x.id);
+      missionDoneIds.delete(x.id);
+      todayReviewIds.delete(x.id);
+      pendingReviewIds.delete(x.id);
+      dueSessionIds.delete(x.id);
+    });
+    saveTodayIds();
+    savePendingIds();
+    refreshPendingBtn();
+    refreshTodayBtn();
+    refreshDueBtn();
     items = items.filter(x => !delIds.has(x.id));
     touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
     saveItemsNow(true);
@@ -3017,8 +3048,8 @@
             if (resolved.typeOnly) {
               curType = (curGrp === '지재법') ? '사례' : resolved.typeOnly;
             } else {
-              if (switchesOut && parsed.length > 0 && resolved.group !== curGrp) {
-                switchesOut.push(`${parsed.length + 1}번째 ${s} → ${resolved.group}`);
+              if (switchesOut && parsed.length > 0 && (resolved.group !== curGrp || resolved.sub !== curSub)) {
+                switchesOut.push(`${parsed.length + 1}번째 ${s} → ${resolved.sub ? `${resolved.group}·${resolved.sub}` : resolved.group}`);
               }
               curGrp = resolved.group;
               curSub = resolved.sub;
@@ -3045,7 +3076,8 @@
     const gCnt = {};
     const tCnt = {};
     arr.forEach(x => {
-      gCnt[x.group] = (gCnt[x.group] || 0) + 1;
+      const gk = x.sub ? `${x.group}·${x.sub}` : x.group;
+      gCnt[gk] = (gCnt[gk] || 0) + 1;
       const tk = x.type || '미지정';
       tCnt[tk] = (tCnt[tk] || 0) + 1;
     });
@@ -3575,7 +3607,7 @@
           saveTodayIds();
           refreshTodayBtn();
         }
-        refreshDueBtn();
+        pruneOrphanReviewIds();
         lastSavedTs = maxRemoteTs || Date.now();
         dirtyGroups.clear();
         clearTimeout(syncTimer);
@@ -3911,6 +3943,7 @@
       restoreFilterState();
     }
     syncFilterButtonsUI();
+    pruneOrphanReviewIds();
     renderSubBar();
     renderAll();
     const { token, gistId } = getSyncConfig();
