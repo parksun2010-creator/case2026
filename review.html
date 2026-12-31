@@ -301,7 +301,7 @@
     max-width: calc(100vw - 24px);
     white-space: nowrap;
   }
-  .toast-msg.show { display: inline-flex; }
+  .toast-msg.show { display: inline-flex; cursor: pointer; pointer-events: auto !important; }
   @media (min-width: 768px) {
     .toast-msg {
       top: 50%;
@@ -724,7 +724,7 @@
       <button type="button" class="btn" onclick="hideSyncErrorBanner()">닫기</button>
     </span>
   </div>
-  <div class="toast-msg" id="toastMsg"></div>
+  <div class="toast-msg" id="toastMsg" onclick="dismissToast(event)" title="클릭하면 바로 닫힙니다"></div>
 
   <div class="search-box">
     <input type="text" class="search-input" id="searchInput" placeholder="제목, 쟁점, 답안, 본문, 출처 검색... (9 또는 Esc로 비우기)" oninput="debouncedSearch()">
@@ -1238,6 +1238,13 @@
     refreshUndoDeleteBtn();
   }
 
+  function dismissToast(ev) {
+    if (ev && ev.target && ev.target.closest && ev.target.closest('.toast-undo-btn')) return;
+    const t = document.getElementById('toastMsg');
+    if (!t) return;
+    clearTimeout(t._timer);
+    t.classList.remove('show');
+  }
   function showToast(text, duration = 2200) {
     const t = document.getElementById('toastMsg');
     if (!t) return;
@@ -4198,6 +4205,9 @@
         showToast(`☁️ 동기화 완료! (${items.length}건)`);
       } else if (localTs > maxRemoteTs) {
         await cloudPush(false);
+        showToast(`☁️ 최신 내역 업로드 완료! (${items.length}건)`, 1600);
+      } else {
+        showToast(`☁️ 이미 최신 상태입니다 (${items.length}건)`, 1400);
       }
       refreshSyncBtn();
       hideSyncErrorBanner();
