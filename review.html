@@ -2809,6 +2809,12 @@
   function deleteCurrentScope() {
     const q = (document.getElementById('searchInput').value || '').toLowerCase();
     const targets = items.filter(it => {
+      if (todayReviewMode && !todaySessionIds.has(it.id)) return false;
+      if (pendingReviewMode) {
+        const st0 = normStatus(it.status);
+        if (!pendingSessionIds.has(it.id) || (st0 !== 3 && st0 !== 2)) return false;
+      }
+      if (dueReviewMode && !dueSessionIds.has(it.id)) return false;
       if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
       if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
         const s = (it.sub || '').trim();
@@ -2819,11 +2825,13 @@
         if (currentType === '__NONE__' ? tp !== '' : tp !== currentType) return false;
       }
       const st = normStatus(it.status);
-      if (statusFilter === '1' && st !== 1) return false;
-      if (statusFilter === '4' && st !== 4) return false;
-      if (statusFilter === '2' && st !== 2) return false;
-      if (statusFilter === '3' && st !== 3) return false;
-      if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      if (!todayReviewMode && !pendingReviewMode && !dueReviewMode) {
+        if (statusFilter === '1' && st !== 1) return false;
+        if (statusFilter === '4' && st !== 4) return false;
+        if (statusFilter === '2' && st !== 2) return false;
+        if (statusFilter === '3' && st !== 3) return false;
+        if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      }
       if (q) {
         const blob = `${it.group} ${it.sub || ''} ${it.type || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
         if (!blob.includes(q)) return false;
@@ -2835,11 +2843,14 @@
       return;
     }
     const scopeParts = [];
+    if (todayReviewMode) scopeParts.push('바로 복습');
+    else if (pendingReviewMode) scopeParts.push('누적복습');
+    else if (dueReviewMode) scopeParts.push('예정 복습');
     scopeParts.push(currentGroup === 'ALL' ? '전체 대영역' : currentGroup);
     if (currentGroup !== 'ALL' && currentSub !== 'ALL') scopeParts.push(currentSub === '__NONE__' ? '(세부 미지정)' : currentSub);
     if (currentType !== 'ALL') scopeParts.push(currentType === '__NONE__' ? '(유형 미지정)' : currentType);
     const stNames = { '1': '학습', '4': '완료', '2': '헷갈림', '3': '미암기', '23': '헷갈림+미암기' };
-    if (statusFilter !== 'ALL' && stNames[statusFilter]) scopeParts.push(stNames[statusFilter]);
+    if (!todayReviewMode && !pendingReviewMode && !dueReviewMode && statusFilter !== 'ALL' && stNames[statusFilter]) scopeParts.push(stNames[statusFilter]);
     if (q) scopeParts.push(`검색: "${q}"`);
     const scopeLabel = scopeParts.join(' · ');
 
