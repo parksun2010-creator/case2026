@@ -1068,6 +1068,7 @@
 
   const DIRTY_GROUPS_KEY = 'std_review_dirty_groups_v1';
   const dirtyGroups = new Set();
+  const lastDirtyTsByGroup = {};
   try {
     const savedDg = JSON.parse(localStorage.getItem(DIRTY_GROUPS_KEY) || '[]');
     if (Array.isArray(savedDg)) savedDg.forEach(g => { if (g) dirtyGroups.add(g); });
@@ -1174,9 +1175,10 @@
     try { localStorage.setItem(REVIEW_UPDATED_KEY, String(lastSavedTs)); } catch (e) {}
     if (changedGroup && GROUP_SYNC_FILES[changedGroup]) {
       dirtyGroups.add(changedGroup);
+      lastDirtyTsByGroup[changedGroup] = lastSavedTs;
       idbDirtyGroups.add(changedGroup);
     } else {
-      Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+      Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); lastDirtyTsByGroup[g] = lastSavedTs; idbDirtyGroups.add(g); });
     }
     persistDirtyGroups();
     clearTimeout(localSaveTimer);
@@ -1189,9 +1191,10 @@
     try { localStorage.setItem(REVIEW_UPDATED_KEY, String(lastSavedTs)); } catch (e) {}
     if (changedGroup && GROUP_SYNC_FILES[changedGroup]) {
       dirtyGroups.add(changedGroup);
+      lastDirtyTsByGroup[changedGroup] = lastSavedTs;
       idbDirtyGroups.add(changedGroup);
     } else {
-      Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+      Object.keys(GROUP_SYNC_FILES).forEach(g => { dirtyGroups.add(g); lastDirtyTsByGroup[g] = lastSavedTs; idbDirtyGroups.add(g); });
     }
     persistDirtyGroups();
     clearTimeout(localSaveTimer);
@@ -1795,9 +1798,11 @@
     const b = document.getElementById('pendingReviewBtn');
     if (!b) return;
     if (pendingReviewMode) {
-      const cnt = pendingSessionIds.size;
+      const totalCnt = pendingSessionIds.size;
+      let unseenCnt = 0;
+      pendingSessionIds.forEach(id => { if (!Number(pendingRequeueMap[id] || 0)) unseenCnt++; });
       b.classList.add('active');
-      b.textContent = `🔁 누적복습 중 (${cnt})`;
+      b.textContent = `🔁 누적복습 중 (${unseenCnt}/${totalCnt})`;
       b.style.opacity = '1';
       return;
     }
@@ -2374,7 +2379,12 @@
       });
     }
 
-    document.getElementById('visibleCount').textContent = visible.length;
+    if (pendingReviewMode) {
+      const unseenCnt = visible.filter(it => !Number(pendingRequeueMap[it.id] || 0)).length;
+      document.getElementById('visibleCount').textContent = `${unseenCnt}/${visible.length}`;
+    } else {
+      document.getElementById('visibleCount').textContent = visible.length;
+    }
     const tocList = document.getElementById('tocList');
     const casesList = document.getElementById('casesList');
     const tocMoreWrap = document.getElementById('tocMoreWrap');
@@ -3833,7 +3843,8 @@
       return;
     }
     isCloudPushing = true;
-    lastPushAttemptTs = Date.now();
+    const pushStartedTs = Date.now();
+    lastPushAttemptTs = pushStartedTs;
     const syncBtn = document.getElementById('syncBtn');
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25000);
@@ -3870,9 +3881,13 @@
         if (ra > 0) err.retryAfterSec = ra + 2;
         throw err;
       }
-      targets.forEach(g => dirtyGroups.delete(g));
+      targets.forEach(g => {
+        // 업로드 진행 중에 새로 수정된 과목은 지우지 않고 다음 업로드 대상으로 유지
+        if ((lastDirtyTsByGroup[g] || 0) <= pushStartedTs) dirtyGroups.delete(g);
+      });
       persistDirtyGroups();
-      syncFirstDirtyTs = 0;
+      syncFirstDirtyTs = dirtyGroups.size > 0 ? Date.now() : 0;
+      if (dirtyGroups.size > 0 && !focusSyncMode) scheduleCloudPush();
       syncFailCount = 0;
       syncNextAllowedTs = 0;
       clearTimeout(syncRetryTimer);
