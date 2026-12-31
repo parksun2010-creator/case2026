@@ -1193,8 +1193,22 @@
   }
 
   window.addEventListener('beforeunload', flushLocalSave);
+  let lastVisibilityTs = 0;
+  let retryPushWhenVisible = false;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushLocalSave();
+    lastVisibilityTs = Date.now();
+    if (document.visibilityState === 'hidden') {
+      flushLocalSave();
+    } else if (retryPushWhenVisible && dirtyGroups.size > 0 && !focusSyncMode) {
+      retryPushWhenVisible = false;
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = setTimeout(() => {
+        if (document.visibilityState === 'visible' && dirtyGroups.size > 0 && !focusSyncMode) {
+          syncNextAllowedTs = 0;
+          cloudPush(false);
+        }
+      }, 1500);
+    }
   });
 
   let lastDeletedSnapshot = null;
@@ -2338,7 +2352,7 @@
     if (tocMoreWrap) { tocMoreWrap.innerHTML = moreHtml; tocMoreWrap.style.display = remain > 0 ? 'flex' : 'none'; }
     if (cardsMoreWrap) { cardsMoreWrap.innerHTML = moreHtml; cardsMoreWrap.style.display = remain > 0 ? 'flex' : 'none'; }
 
-    const editAttr = editMode ? 'contenteditable="true"' : 'contenteditable="false"';
+    const editAttr = (editMode && !hlMode) ? 'contenteditable="true"' : 'contenteditable="false"';
     tocList.innerHTML = pageItems.map(it => {
       const st = normStatus(it.status);
       const badge = (it.sub || '').trim() || it.group;
@@ -2348,8 +2362,8 @@
       return `
         <li class="toc-item ${stCls}" data-id="${it.id}" onclick="selectTocFocus('${it.id}')">
           <div class="toc-link-wrap">
-            <div class="toc-title-link editable" data-id="${it.id}" data-field="title" ${editAttr} onclick="openAndScroll('${it.id}', event)">
-              <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}${it.title}${weakBadgeItem(it)}
+            <div class="toc-title-link" onclick="openAndScroll('${it.id}', event)">
+              <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))} <span class="editable toc-title-text" data-id="${it.id}" data-field="title" ${editAttr}>${it.title}</span>${weakBadgeItem(it)}
             </div>
             ${issueHtml}
             <textarea class="toc-scratch" rows="2" placeholder="✍️ 내 풀이 임시 입력 (저장·동기화 안 됨 · Enter로 정답 비교 · Shift+Enter 줄바꿈)"></textarea>
@@ -2412,6 +2426,7 @@
     }).join('');
 
     bindEditableInputs();
+    if (hlMode) syncEditableForHlMode();
   }
 
   let lastFocusedEditableInfo = null;
@@ -2774,6 +2789,17 @@
   }
 
   // ===== 형광펜 (PC 드래그 + 모바일 즉시 터치 펜 + 1-Tap 지우기 + 취소) =====
+  function syncEditableForHlMode() {
+    document.querySelectorAll('.toc-memo, .memo-box').forEach(el => {
+      el.setAttribute('contenteditable', hlMode ? 'false' : 'true');
+    });
+    if (hlMode) {
+      document.querySelectorAll('.editable').forEach(el => el.setAttribute('contenteditable', 'false'));
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    } else if (editMode) {
+      document.querySelectorAll('.editable').forEach(el => el.setAttribute('contenteditable', 'true'));
+    }
+  }
   function toggleHighlightMode() {
     hlMode = !hlMode;
     const btn = document.getElementById('hlModeBtn');
@@ -2785,6 +2811,7 @@
       if (dirtyGroups.size > 0) scheduleCloudPush();
     }
     if (hlMode && editMode) toggleEditMode();
+    syncEditableForHlMode();
     if (hlMode) showToast('🖍️ 형광펜 ON: 드래그/터치로 칠하고, 끄면 한 번에 동기화됩니다!');
   }
   document.addEventListener('mousedown', () => {
@@ -3795,7 +3822,21 @@
       refreshSyncBtn();
       if (manual && msg) { msg.textContent = `✅ 대영역별 자동 분할 파일(${totalParts}개, 약 ${mbStr}MB) 업로드 완료!`; showToast('☁️ 업로드 완료!'); }
     } catch (e) {
-      const errMsg = e.name === 'AbortError' ? '응답 시간 초과 (25초) — 네트워크 상태를 확인하세요' : e.message;
+      const errMsg = e.name === 'AbortError' ? '응답 시간 초과 (25초) — 네트워크 상태를 확인하세요' : (e.message || String(e));
+      const isTabAbort = /load failed|failed to fetch|networkerror/i.test(errMsg) && (document.visibilityState === 'hidden' || (Date.now() - lastVisibilityTs) < 5000);
+      if (isTabAbort) {
+        // 탭 전환/백그라운드 진입 시 Safari가 진행 중 요청을 끊는 현상 → 탭에 돌아올 때 조용히 재시도
+        clearTimeout(syncRetryTimer);
+        if (!focusSyncMode) {
+          if (document.visibilityState === 'hidden') {
+            retryPushWhenVisible = true;
+          } else {
+            syncRetryTimer = setTimeout(() => { syncNextAllowedTs = 0; cloudPush(false); }, 5000);
+          }
+        }
+        refreshSyncBtn();
+        return;
+      }
       syncFailCount++;
       const backoffSec = e.retryAfterSec || Math.min(300, 30 * Math.pow(2, syncFailCount - 1));
       syncNextAllowedTs = Date.now() + (backoffSec * 1000);
