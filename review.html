@@ -2651,12 +2651,26 @@
     modalType = normType(it.type);
     selectModalGroup(it.group || '형사');
     document.getElementById('itemSubInput').value = it.sub || '';
-    const strip = (h) => { const d = document.createElement('div'); d.innerHTML = h || ''; return d.innerText || d.textContent || ''; };
-    document.getElementById('itemTitleInput').value = strip(it.title);
-    document.getElementById('itemIssueInput').value = strip(it.issue);
-    document.getElementById('itemMemoInput').value = strip(it.memo);
-    document.getElementById('itemSourceInput').value = strip(it.source);
-    document.getElementById('itemBodyInput').value = strip(it.body);
+    const strip = (h) => {
+      const s = String(h || '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(div|p|li)>/gi, '\n')
+        .replace(/<(div|p|li)[^>]*>/gi, '');
+      const d = document.createElement('div');
+      d.innerHTML = s;
+      return (d.textContent || '').replace(/\u200B/g, '');
+    };
+    const origT = strip(it.title).trim();
+    const origI = strip(it.issue).trim();
+    const origM = strip(it.memo).trim();
+    const origS = strip(it.source).trim();
+    const origB = strip(it.body).trim();
+    document.getElementById('itemTitleInput').value = origT;
+    document.getElementById('itemIssueInput').value = origI;
+    document.getElementById('itemMemoInput').value = origM;
+    document.getElementById('itemSourceInput').value = origS;
+    document.getElementById('itemBodyInput').value = origB;
+    window._editOrigPlain = { title: origT, issue: origI, memo: origM, source: origS, body: origB };
     document.getElementById('itemOkCountInput').value = Math.max(0, Number(it.okCount || 0));
     document.getElementById('itemConfCountInput').value = Math.max(0, Number(it.confCount || 0));
     document.getElementById('itemMissCountInput').value = Math.max(0, Number(it.missCount || 0));
@@ -2709,6 +2723,18 @@
     if (editingItemId) {
       const it = items.find(x => x.id === editingItemId);
       const oldGroup = it ? it.group : null;
+      const orig = window._editOrigPlain || {};
+      const curIssue = document.getElementById('itemIssueInput').value.trim();
+      const curSource = document.getElementById('itemSourceInput').value.trim();
+      // 사용자가 실제로 바꾸지 않은 칸은 기존 HTML(줄바꿈·형광펜)을 100% 그대로 보존
+      if (it) {
+        if (title === orig.title) data.title = it.title;
+        if (curIssue === orig.issue) data.issue = it.issue;
+        if (rawMemo === orig.memo) data.memo = it.memo;
+        if (curSource === orig.source) data.source = it.source;
+        if (rawBody === orig.body) data.body = it.body;
+      }
+      window._editOrigPlain = null;
       // ⭕/🔺/❌ 횟수를 모두 0/0/0으로 저장하면 미체크(📘 학습) 상태로 자동 초기화
       if (data.okCount === 0 && data.confCount === 0 && data.missCount === 0) data.status = 1;
       if (it) { Object.assign(it, data); it.updatedAt = Date.now(); }
