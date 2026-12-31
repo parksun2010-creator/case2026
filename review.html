@@ -1822,6 +1822,13 @@
         const st = normStatus(it.status);
         return pendingReviewIds.has(it.id) && (st === 3 || st === 2) && isAfterCooldown(it);
       }).map(it => it.id));
+      // 누적복습은 진입할 때마다 완전 랜덤 셔플
+      const pIds = items.map(it => it.id);
+      for (let i = pIds.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pIds[i], pIds[j]] = [pIds[j], pIds[i]];
+      }
+      shuffledOrder = pIds;
       pendingReviewMode = true;
       todayReviewMode = false;
       dueReviewMode = false;
@@ -2314,7 +2321,10 @@
       return true;
     });
 
-    if (pendingReviewMode || todayReviewMode || dueReviewMode) {
+    if (pendingReviewMode) {
+      // 누적복습은 랜덤 순서 유지 (틀려서 재삽입된 항목만 큐 맨 아래로 이동)
+      visible.sort((a, b) => (drillRequeueMap[a.id] || 0) - (drillRequeueMap[b.id] || 0));
+    } else if (todayReviewMode || dueReviewMode) {
       // 아직 안 본 항목 먼저(❌→🔺→📘→⭕, 가중치 순), 틀려서 재삽입된 항목은 큐 맨 아래로 순서대로 배치
       const rank = (s) => s === 3 ? 0 : (s === 2 ? 1 : (s === 1 ? 2 : 3));
       visible.sort((a, b) => {
