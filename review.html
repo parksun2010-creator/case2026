@@ -129,7 +129,15 @@
     user-select: text !important;
     -webkit-user-select: text !important;
   }
-  body.edit-mode .toc-title-link { cursor: text !important; }
+  body.edit-mode .toc-title-link { cursor: default !important; }
+  body.edit-mode .toc-title-text { cursor: text !important; outline: 1px dashed rgba(37, 99, 235, 0.45); outline-offset: 1px; border-radius: 2px; }
+  body.edit-mode .toc-badge,
+  body.edit-mode .type-badge,
+  body.edit-mode .weak-badge {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    pointer-events: none;
+  }
   .search-box {
     padding: 10px 16px;
     background: var(--card-bg);
@@ -1313,7 +1321,7 @@
   function typeBadgeHtml(tp) {
     if (!tp) return '';
     const cls = tp === '사례' ? 't-case' : (tp === '기록' ? 't-rec' : 't-mc');
-    return `<span class="type-badge ${cls}">${escapeHtml(tp)}</span>`;
+    return `<span class="type-badge ${cls}" contenteditable="false">${escapeHtml(tp)}</span>`;
   }
   function normType(tp) {
     const s = String(tp || '').trim();
@@ -1587,7 +1595,7 @@
   function weakBadgeItem(it) {
     const o = Number(it.okCount || 0), m = Number(it.missCount || 0), c = Number(it.confCount || 0);
     if (m + c === 0) return '';
-    return `<span class="weak-badge" title="클릭하여 횟수 수정 (⭕${o} · 🔺${c} · ❌${m})" onclick="openEditModal('${it.id}', event)">❌${m} 🔺${c}</span>`;
+    return `<span class="weak-badge" contenteditable="false" title="클릭하여 횟수 수정 (⭕${o} · 🔺${c} · ❌${m})" onclick="openEditModal('${it.id}', event)">❌${m} 🔺${c}</span>`;
   }
   function toggleWeakSort() {
     weakSort = !weakSort;
@@ -2396,7 +2404,7 @@
         <li class="toc-item ${stCls}" data-id="${it.id}" onclick="selectTocFocus('${it.id}')">
           <div class="toc-link-wrap">
             <div class="toc-title-link" onclick="openAndScroll('${it.id}', event)">
-              <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))} <span class="editable toc-title-text" data-id="${it.id}" data-field="title" ${editAttr}>${it.title}</span>${weakBadgeItem(it)}
+              <span class="toc-badge" contenteditable="false">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))} <span class="editable toc-title-text" data-id="${it.id}" data-field="title" ${editAttr}>${(it.title || '').replace(/(?:<br\s*\/?>|\s|&nbsp;)+$/gi, '')}</span>${weakBadgeItem(it)}
             </div>
             ${issueHtml}
             <textarea class="toc-scratch" rows="2" placeholder="✍️ 내 풀이 임시 입력 (저장·동기화 안 됨 · Enter로 정답 비교 · Shift+Enter 줄바꿈)"></textarea>
@@ -2433,7 +2441,7 @@
           <div class="card-header">
             <div class="card-header-top">
               <div class="card-title-wrap">
-                <span class="toc-badge">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}
+                <span class="toc-badge" contenteditable="false">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))}
                 <span class="editable" data-id="${it.id}" data-field="title" ${editAttr}>${it.title}</span>${weakBadgeItem(it)}
               </div>
               ${statusRowHtml(it.id, st)}
@@ -2510,6 +2518,9 @@
           const tb = clone.querySelector('.type-badge'); if (tb) tb.remove();
           const w = clone.querySelector('.weak-badge'); if (w) w.remove();
           val = clone.innerHTML;
+        }
+        if (field === 'title') {
+          val = val.replace(/(?:<br\s*\/?>|\s|&nbsp;)+$/gi, '');
         }
         it[field] = val;
         it.updatedAt = Date.now();
@@ -3030,6 +3041,9 @@
         st.host.normalize();
         pushUndo({ kind: 'edit', id, field, prevHtml: extractCleanFromHtml(prevHtml, field) });
         const val = extractCleanFieldHtml(st.host, field);
+        if (field === 'title') {
+          val = val.replace(/(?:<br\s*\/?>|\s|&nbsp;)+$/gi, '');
+        }
         it[field] = val;
         it.updatedAt = Date.now();
         saveItems(true, it.group);
