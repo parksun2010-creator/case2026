@@ -1759,13 +1759,24 @@
   }
 
   const PENDING_REVIEW_KEY = 'std_review_pending_ids_v1';
+  const PENDING_REQUEUE_KEY = 'std_review_pending_requeue_v1';
   let pendingReviewIds = new Set();
   let pendingSessionIds = new Set();
   let pendingReviewMode = false;
+  let pendingRequeueMap = {};
+  let pendingRequeueSeq = 0;
   try {
     const rawPend = JSON.parse(localStorage.getItem(PENDING_REVIEW_KEY) || '[]');
     if (Array.isArray(rawPend)) pendingReviewIds = new Set(rawPend);
+    const rawRq = JSON.parse(localStorage.getItem(PENDING_REQUEUE_KEY) || '{}');
+    if (rawRq && typeof rawRq === 'object') {
+      pendingRequeueMap = rawRq;
+      Object.values(pendingRequeueMap).forEach(v => { const n = Number(v || 0); if (n > pendingRequeueSeq) pendingRequeueSeq = n; });
+    }
   } catch (e) {}
+  function savePendingRequeue() {
+    try { localStorage.setItem(PENDING_REQUEUE_KEY, JSON.stringify(pendingRequeueMap)); } catch (e) {}
+  }
   function savePendingIds() {
     try { localStorage.setItem(PENDING_REVIEW_KEY, JSON.stringify(Array.from(pendingReviewIds))); } catch (e) {}
   }
@@ -2104,6 +2115,10 @@
   const drillRequeueMap = {}; // { id: seq } — 틀린(❌/🔺) 항목을 현재 큐 맨 아래로 보내는 순서 기록
   function requeueDrillItem(id) {
     drillRequeueMap[id] = ++drillRequeueSeq;
+    if (pendingReviewMode) {
+      pendingRequeueMap[id] = ++pendingRequeueSeq;
+      savePendingRequeue();
+    }
     if (Array.isArray(shuffledOrder)) {
       shuffledOrder = shuffledOrder.filter(x => x !== id);
       shuffledOrder.push(id);
@@ -2132,7 +2147,11 @@
         missionDoneIds.add(id);
         delete drillRequeueMap[id];
         if (todayReviewMode) { todayReviewIds.delete(id); todaySessionIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
-        if (pendingReviewMode) { pendingReviewIds.delete(id); pendingSessionIds.delete(id); savePendingIds(); refreshPendingBtn(); }
+        if (pendingReviewMode) {
+          pendingReviewIds.delete(id); pendingSessionIds.delete(id);
+          if (pendingRequeueMap[id]) { delete pendingRequeueMap[id]; savePendingRequeue(); }
+          savePendingIds(); refreshPendingBtn();
+        }
         if (dueReviewMode) { dueSessionIds.delete(id); }
         if (spMsg) showToast(`⭕ ${spMsg}`, 1400);
       } else {
@@ -2158,7 +2177,11 @@
       if (next === 4) {
         delete drillRequeueMap[id];
         if (todayReviewMode) { todayReviewIds.delete(id); todaySessionIds.delete(id); saveTodayIds(); refreshTodayBtn(); }
-        if (pendingReviewMode) { pendingReviewIds.delete(id); pendingSessionIds.delete(id); savePendingIds(); refreshPendingBtn(); }
+        if (pendingReviewMode) {
+          pendingReviewIds.delete(id); pendingSessionIds.delete(id);
+          if (pendingRequeueMap[id]) { delete pendingRequeueMap[id]; savePendingRequeue(); }
+          savePendingIds(); refreshPendingBtn();
+        }
         if (dueReviewMode) { dueSessionIds.delete(id); }
         if (spMsg) showToast(`⭕ ${spMsg}`, 1400);
       } else if (todayReviewMode) {
@@ -2279,7 +2302,7 @@
       if (todayReviewMode) return todaySessionIds.has(it.id);
       if (pendingReviewMode) {
         const st = normStatus(it.status);
-        return pendingSessionIds.has(it.id) && (st === 3 || st === 2);
+        if (!pendingSessionIds.has(it.id) || (st !== 3 && st !== 2)) return false;
       }
       if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
       if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
@@ -2322,8 +2345,8 @@
     });
 
     if (pendingReviewMode) {
-      // 누적복습은 랜덤 순서 유지 (틀려서 재삽입된 항목만 큐 맨 아래로 이동)
-      visible.sort((a, b) => (drillRequeueMap[a.id] || 0) - (drillRequeueMap[b.id] || 0));
+      // 누적복습: 처음 들어온 항목은 랜덤(위쪽), 누적복습 중 다시 틀린 항목은 껐다 켜도 계속 맨 아래 유지
+      visible.sort((a, b) => (Number(pendingRequeueMap[a.id] || 0)) - (Number(pendingRequeueMap[b.id] || 0)));
     } else if (todayReviewMode || dueReviewMode) {
       // 아직 안 본 항목 먼저(❌→🔺→📘→⭕, 가중치 순), 틀려서 재삽입된 항목은 큐 맨 아래로 순서대로 배치
       const rank = (s) => s === 3 ? 0 : (s === 2 ? 1 : (s === 1 ? 2 : 3));
@@ -2695,6 +2718,9 @@
     const alive = new Set(items.map(x => x.id));
     let pChanged = false, tChanged = false;
     pendingReviewIds.forEach(id => { if (!alive.has(id)) { pendingReviewIds.delete(id); pChanged = true; } });
+    let rqChanged = false;
+    Object.keys(pendingRequeueMap).forEach(id => { if (!alive.has(id) || !pendingReviewIds.has(id)) { delete pendingRequeueMap[id]; rqChanged = true; } });
+    if (rqChanged) savePendingRequeue();
     todayReviewIds.forEach(id => { if (!alive.has(id)) { todayReviewIds.delete(id); tChanged = true; } });
     dueSessionIds.forEach(id => { if (!alive.has(id)) dueSessionIds.delete(id); });
     missionDoneIds.forEach(id => { if (!alive.has(id)) missionDoneIds.delete(id); });
@@ -3736,11 +3762,15 @@
     }
     const groupPendingIds = [];
     const groupTodayIds = [];
+    const groupPendingRequeue = {};
     const gIdSet = new Set(gItems.map(x => x.id));
     pendingReviewIds.forEach(pid => { if (gIdSet.has(pid)) groupPendingIds.push(pid); });
     todayReviewIds.forEach(tid => { if (gIdSet.has(tid)) groupTodayIds.push(tid); });
+    Object.entries(pendingRequeueMap).forEach(([rid, rseq]) => {
+      if (gIdSet.has(rid) && Number(rseq) > 0) groupPendingRequeue[rid] = Number(rseq);
+    });
     const lastFn = chunkFileName(baseName, partIdx++);
-    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, pendingIds: groupPendingIds, todayIds: groupTodayIds, deletedMap, items: bucket }) };
+    out[lastFn] = { content: JSON.stringify({ version: 2, group: groupName, part: partIdx, updatedAt, pendingIds: groupPendingIds, todayIds: groupTodayIds, pendingRequeue: groupPendingRequeue, deletedMap, items: bucket }) };
     names.push(lastFn);
     // 이전에 더 많은 파트로 쪼개져 있었으면 남는 옛날 파트 자동 정리(null)
     const prev = remotePartFilesByGroup[groupName] || [];
@@ -3886,6 +3916,8 @@
       const remotePendingSet = new Set();
       let hasTodayField = false;
       const remoteTodaySet = new Set();
+      let hasPendingRequeueField = false;
+      const remotePendingRequeue = {};
       const remoteDeletedMap = {};
       const merged = [];
       const seenIds = new Set();
@@ -3926,6 +3958,13 @@
               if (Array.isArray(rem.todayIds)) {
                 hasTodayField = true;
                 rem.todayIds.forEach(tid => { if (tid) remoteTodaySet.add(tid); });
+              }
+              if (rem.pendingRequeue && typeof rem.pendingRequeue === 'object') {
+                hasPendingRequeueField = true;
+                Object.entries(rem.pendingRequeue).forEach(([rk, rv]) => {
+                  const n = Number(rv || 0);
+                  if (rk && n > (remotePendingRequeue[rk] || 0)) remotePendingRequeue[rk] = n;
+                });
               }
               if (rem.deletedMap && typeof rem.deletedMap === 'object') {
                 Object.entries(rem.deletedMap).forEach(([dk, dv]) => {
@@ -4024,6 +4063,13 @@
         items = out;
         if (hasPendingField) remotePendingSet.forEach(id => pendingReviewIds.add(id));
         if (hasTodayField) remoteTodaySet.forEach(id => todayReviewIds.add(id));
+        if (hasPendingRequeueField) {
+          Object.entries(remotePendingRequeue).forEach(([rk, rv]) => {
+            if (rv > Number(pendingRequeueMap[rk] || 0)) pendingRequeueMap[rk] = rv;
+            if (rv > pendingRequeueSeq) pendingRequeueSeq = rv;
+          });
+          savePendingRequeue();
+        }
         // 최신 병합 상태 기준: 이미 통과(⭕)한 건 누적복습에서 제거, 이미 체크(⭕/🔺/❌)된 건 바로 복습에서 제거
         const aliveMap = new Map();
         items.forEach(x => aliveMap.set(x.id, x));
@@ -4058,6 +4104,12 @@
           todayReviewIds = remoteTodaySet;
           saveTodayIds();
           refreshTodayBtn();
+        }
+        if (hasPendingRequeueField) {
+          pendingRequeueMap = remotePendingRequeue;
+          pendingRequeueSeq = 0;
+          Object.values(pendingRequeueMap).forEach(v => { if (v > pendingRequeueSeq) pendingRequeueSeq = v; });
+          savePendingRequeue();
         }
         pruneOrphanReviewIds();
         lastSavedTs = maxRemoteTs || Date.now();
