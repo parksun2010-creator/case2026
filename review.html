@@ -302,6 +302,16 @@
     white-space: nowrap;
   }
   .toast-msg.show { display: inline-flex; cursor: pointer; pointer-events: auto !important; }
+  .range-del-bar {
+    display: none; align-items: center; gap: 6px; flex-wrap: wrap;
+    background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.5);
+    border-radius: 8px; padding: 7px 10px; margin: 6px 0 8px; font-size: 0.85em;
+    position: sticky; top: 8px; z-index: 40; backdrop-filter: blur(4px);
+  }
+  .range-del-bar.show { display: flex; }
+  .toc-item.in-range-del { background: rgba(239, 68, 68, 0.16) !important; box-shadow: inset 4px 0 0 #dc2626 !important; }
+  .range-pick-btn { padding: 2px 7px; font-size: 0.78em; border-radius: 5px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; cursor: pointer; font-weight: 700; }
+  .range-pick-btn.active { background: #dc2626; border-color: #dc2626; color: #fff; }
   @media (min-width: 768px) {
     .toast-msg {
       top: 50%;
@@ -770,6 +780,11 @@
     <details class="toc-section" id="tocSection" open>
       <summary onclick="if(!event.target.closest('.toc-sum-label')) event.preventDefault();"><span class="toc-sum-label">📋 복습하기 목차 및 인출 점검 (표시 중: <span id="visibleCount">0</span>건)</span></summary>
       <div class="kbd-hint">⌨️ 단축키: <b>↑/↓</b> 이동 · <b>Space</b> 답안 · <b>Enter</b> (가려짐)임시풀이/(펼침)답안수정 · <b>Shift+Space</b> 비교 · <b>1</b> ⭕ · <b>2</b> 🔺 · <b>3</b> ❌ · <b>4</b> 제목수정 · <b>5</b> 형광펜 · <b>0</b> 취소 · <b>9</b> 검색초기화 · <b>Esc</b> 복귀/접기</div>
+      <div class="range-del-bar" id="rangeDelBar">
+        <span id="rangeDelInfo" style="flex:1;min-width:160px;font-weight:600;"></span>
+        <button type="button" class="btn btn-danger" id="rangeDelExecBtn" onclick="executeRangeDelete()">🗑️ 선택 삭제</button>
+        <button type="button" class="btn" onclick="cancelRangeDeleteMode()">✕ 취소</button>
+      </div>
       <ul class="toc-list" id="tocList"></ul>
       <div id="tocMoreWrap" style="display:none;margin-top:10px;gap:8px;justify-content:center;flex-wrap:wrap;"></div>
     </details>
@@ -2417,14 +2432,20 @@
     if (cardsMoreWrap) { cardsMoreWrap.innerHTML = moreHtml; cardsMoreWrap.style.display = remain > 0 ? 'flex' : 'none'; }
 
     const editAttr = (editMode && !hlMode) ? 'contenteditable="true"' : 'contenteditable="false"';
+    const rSel = getRangeSelectedIds(visible);
+    if (rangeSelectMode) refreshRangeDelBar(visible, rSel);
     tocList.innerHTML = pageItems.map(it => {
       const st = normStatus(it.status);
       const badge = (it.sub || '').trim() || it.group;
       const stCls = st === 2 ? 'is-confused' : (st === 3 ? 'is-missed' : '');
+      const rangeCls = (rangeSelectMode && rSel.set.has(it.id)) ? 'in-range-del' : '';
+      const rangeBtnsHtml = rangeSelectMode
+        ? `<button type="button" class="range-pick-btn ${rangeStartId === it.id ? 'active' : ''}" onclick="setRangeBound('start','${it.id}',event)">시작</button><button type="button" class="range-pick-btn ${rangeEndId === it.id ? 'active' : ''}" onclick="setRangeBound('end','${it.id}',event)">끝</button>`
+        : '';
       const issueHtml = it.issue ? `<div class="toc-issue editable" data-id="${it.id}" data-field="issue" ${editAttr}>📌 ${it.issue}</div>` : '';
       const jumpBtnHtml = q ? `<button type="button" class="mini-ans-btn" title="검색을 풀고 원순서의 이 위치로 이동" onclick="jumpToOriginalPos('${it.id}', event)">📍 위치</button>` : '';
       return `
-        <li class="toc-item ${stCls}" data-id="${it.id}" onclick="selectTocFocus('${it.id}')">
+        <li class="toc-item ${stCls} ${rangeCls}" data-id="${it.id}" onclick="selectTocFocus('${it.id}')">
           <div class="toc-link-wrap">
             <div class="toc-title-link" onclick="openAndScroll('${it.id}', event)">
               <span class="toc-badge" contenteditable="false">${escapeHtml(badge)}</span>${typeBadgeHtml(normType(it.type))} <span class="editable toc-title-text" data-id="${it.id}" data-field="title" ${editAttr}>${(it.title || '').replace(/(?:<br\s*\/?>|\s|&nbsp;)+$/gi, '')}</span>${weakBadgeItem(it)}
@@ -2434,6 +2455,7 @@
             <div class="toc-memo" contenteditable="true" data-id="${it.id}" data-field="memo">${it.memo || ''}</div>
           </div>
           <div class="toc-ctrl-bar">
+            ${rangeBtnsHtml}
             ${jumpBtnHtml}
             <button class="mini-ans-btn" onclick="toggleSingleTocMemo('${it.id}', event)">👁️ 답안</button>
             ${statusRowHtml(it.id, st)}
@@ -2814,7 +2836,11 @@
     showUndoToast('🗑️ 1건 삭제됨', 6000);
   }
 
-  function deleteRangeInScope() {
+  let rangeSelectMode = false;
+  let rangeStartId = '';
+  let rangeEndId = '';
+
+  function getCurrentVisibleListForDelete() {
     const q = (document.getElementById('searchInput').value || '').toLowerCase();
     const ordered = getOrderedItems();
     const list = ordered.filter(it => {
@@ -2847,30 +2873,98 @@
       }
       return true;
     });
+    if (pendingReviewMode) {
+      list.sort((a, b) => (Number(pendingRequeueMap[a.id] || 0)) - (Number(pendingRequeueMap[b.id] || 0)));
+    } else if (todayReviewMode || dueReviewMode) {
+      const rank = (s) => s === 3 ? 0 : (s === 2 ? 1 : (s === 1 ? 2 : 3));
+      list.sort((a, b) => {
+        const qa = drillRequeueMap[a.id] || 0;
+        const qb = drillRequeueMap[b.id] || 0;
+        if (qa !== qb) return qa - qb;
+        const ra = rank(normStatus(a.status));
+        const rb = rank(normStatus(b.status));
+        if (ra !== rb) return ra - rb;
+        return weakScoreItem(b) - weakScoreItem(a);
+      });
+    }
+    return list;
+  }
+
+  function getRangeSelectedIds(list) {
+    const empty = { set: new Set(), targets: [], sIdx: -1, eIdx: -1 };
+    if (!rangeSelectMode || !list.length) return empty;
+    if (!rangeStartId && !rangeEndId) return empty;
+    let sIdx = rangeStartId ? list.findIndex(x => x.id === rangeStartId) : 0;
+    let eIdx = rangeEndId ? list.findIndex(x => x.id === rangeEndId) : (list.length - 1);
+    if (sIdx < 0 || eIdx < 0) return empty;
+    if (sIdx > eIdx) { const tmp = sIdx; sIdx = eIdx; eIdx = tmp; }
+    const targets = list.slice(sIdx, eIdx + 1);
+    return { set: new Set(targets.map(x => x.id)), targets, sIdx, eIdx };
+  }
+
+  function refreshRangeDelBar(list, rSel) {
+    const bar = document.getElementById('rangeDelBar');
+    const info = document.getElementById('rangeDelInfo');
+    const execBtn = document.getElementById('rangeDelExecBtn');
+    if (!bar || !info) return;
+    bar.classList.toggle('show', rangeSelectMode);
+    if (!rangeSelectMode) return;
+    const sLabel = rangeStartId ? `${rSel.sIdx >= 0 ? rSel.sIdx + 1 : '?'}번` : '처음(자동)';
+    const eLabel = rangeEndId ? `${rSel.eIdx >= 0 ? rSel.eIdx + 1 : '?'}번` : '끝(자동)';
+    if (!rangeStartId && !rangeEndId) {
+      info.textContent = '✂️ 목록에서 [시작] 또는 [끝] 버튼을 누르세요 (한쪽만 누르면 처음/끝까지 자동)';
+      if (execBtn) { execBtn.disabled = true; execBtn.style.opacity = '0.45'; execBtn.textContent = '🗑️ 선택 삭제'; }
+    } else {
+      info.textContent = `✂️ 선택: ${sLabel} ~ ${eLabel} (총 ${rSel.targets.length}건)`;
+      if (execBtn) { execBtn.disabled = rSel.targets.length === 0; execBtn.style.opacity = rSel.targets.length ? '1' : '0.45'; execBtn.textContent = `🗑️ ${rSel.targets.length}건 삭제`; }
+    }
+  }
+
+  function deleteRangeInScope() {
+    const list = getCurrentVisibleListForDelete();
     if (!list.length) {
       showToast('삭제할 항목이 없습니다.');
       return;
     }
-    const raw = prompt(`삭제할 범위를 입력하세요 (현재 목록 총 ${list.length}건)\n예: 1-50 또는 120~163`);
-    if (raw === null) return;
-    const m = String(raw).trim().match(/^(\d+)\s*[-~]\s*(\d+)$/);
-    if (!m) {
-      showToast('⚠️ 형식이 올바르지 않습니다. 예: 1-50');
+    rangeSelectMode = true;
+    rangeStartId = '';
+    rangeEndId = '';
+    renderAll();
+    const bar = document.getElementById('rangeDelBar');
+    if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showToast('✂️ 목록에서 [시작] 또는 [끝]을 눌러 범위를 지정하세요!', 3000);
+  }
+
+  function cancelRangeDeleteMode() {
+    rangeSelectMode = false;
+    rangeStartId = '';
+    rangeEndId = '';
+    const bar = document.getElementById('rangeDelBar');
+    if (bar) bar.classList.remove('show');
+    renderAll();
+  }
+
+  function setRangeBound(kind, id, ev) {
+    if (ev) ev.stopPropagation();
+    if (kind === 'start') {
+      rangeStartId = (rangeStartId === id) ? '' : id;
+    } else {
+      rangeEndId = (rangeEndId === id) ? '' : id;
+    }
+    renderAll();
+  }
+
+  function executeRangeDelete() {
+    const list = getCurrentVisibleListForDelete();
+    const rSel = getRangeSelectedIds(list);
+    const targets = rSel.targets;
+    if (!targets.length) {
+      showToast('⚠️ [시작] 또는 [끝]을 먼저 선택하세요.');
       return;
     }
-    let start = parseInt(m[1], 10);
-    let end = parseInt(m[2], 10);
-    if (start > end) { const tmp = start; start = end; end = tmp; }
-    start = Math.max(1, start);
-    end = Math.min(list.length, end);
-    if (start > list.length || end < 1 || start > end) {
-      showToast(`⚠️ 1~${list.length} 범위 안에서 입력해 주세요.`);
-      return;
-    }
-    const targets = list.slice(start - 1, end);
     const firstTitle = stripPlainTitle(targets[0].title).slice(0, 40);
     const lastTitle = stripPlainTitle(targets[targets.length - 1].title).slice(0, 40);
-    if (!confirm(`⚠️ ${start}번 ~ ${end}번 (총 ${targets.length}건)을 삭제할까요?\n\n• 시작 [${start}번]: ${firstTitle}\n• 끝 [${end}번]: ${lastTitle}\n\n(삭제 직후 [↩️ 취소]로 되돌릴 수 있습니다)`)) {
+    if (!confirm(`⚠️ ${rSel.sIdx + 1}번 ~ ${rSel.eIdx + 1}번 (총 ${targets.length}건)을 삭제할까요?\n\n• 시작 [${rSel.sIdx + 1}번]: ${firstTitle}\n• 끝 [${rSel.eIdx + 1}번]: ${lastTitle}\n\n(삭제 직후 [↩️ 취소]로 되돌릴 수 있습니다)`)) {
       return;
     }
     const delIds = new Set(targets.map(x => x.id));
@@ -2900,9 +2994,15 @@
     markDeletedIds(Array.from(delIds));
     touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
     saveItemsNow(true);
+    const sNum = rSel.sIdx + 1, eNum = rSel.eIdx + 1;
+    rangeSelectMode = false;
+    rangeStartId = '';
+    rangeEndId = '';
+    const bar = document.getElementById('rangeDelBar');
+    if (bar) bar.classList.remove('show');
     renderSubBar();
     renderAll();
-    showUndoToast(`🗑️ ${start}~${end}번 (${targets.length}건) 삭제됨`, 6000);
+    showUndoToast(`🗑️ ${sNum}~${eNum}번 (${targets.length}건) 삭제됨`, 6000);
   }
 
   function deleteCurrentScope() {
