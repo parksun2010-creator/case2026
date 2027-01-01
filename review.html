@@ -906,6 +906,7 @@
           <button class="btn" onclick="closeBulkAddModal();exportCurrentToPdf(true);" title="현재 필터 항목을 쟁점명+첫 줄 핵심 답만(형광펜 포함) A4 PDF로 저장">📄 PDF(핵심)</button>
           <button class="btn" onclick="closeBulkAddModal();openBackupModal();" title="전체 데이터 JSON 백업 복사/복원">💾 백업 복사/복원</button>
           <button class="btn btn-danger" onclick="closeBulkAddModal();deleteCurrentScope();" title="현재 선택된 영역/필터의 항목 전체 삭제">🗑️ 영역 삭제</button>
+          <button class="btn btn-danger" onclick="closeBulkAddModal();deleteRangeInScope();" title="현재 목록의 시작 번호~끝 번호 범위 삭제 (예: 1-50)">✂️ 범위 삭제</button>
         </div>
         <button class="btn btn-ok" onclick="applyBulkAdd()">➕ 한 번에 추가</button>
         <button class="btn" onclick="closeBulkAddModal()">닫기</button>
@@ -2811,6 +2812,97 @@
     renderSubBar();
     renderAll();
     showUndoToast('🗑️ 1건 삭제됨', 6000);
+  }
+
+  function deleteRangeInScope() {
+    const q = (document.getElementById('searchInput').value || '').toLowerCase();
+    const ordered = getOrderedItems();
+    const list = ordered.filter(it => {
+      if (todayReviewMode && !todaySessionIds.has(it.id)) return false;
+      if (pendingReviewMode) {
+        const st0 = normStatus(it.status);
+        if (!pendingSessionIds.has(it.id) || (st0 !== 3 && st0 !== 2)) return false;
+      }
+      if (dueReviewMode && !dueSessionIds.has(it.id)) return false;
+      if (currentGroup !== 'ALL' && it.group !== currentGroup) return false;
+      if (currentGroup !== 'ALL' && currentSub !== 'ALL') {
+        const s = (it.sub || '').trim();
+        if (currentSub === '__NONE__' ? s !== '' : s !== currentSub) return false;
+      }
+      if (currentType !== 'ALL') {
+        const tp = normType(it.type);
+        if (currentType === '__NONE__' ? tp !== '' : tp !== currentType) return false;
+      }
+      const st = normStatus(it.status);
+      if (!todayReviewMode && !pendingReviewMode && !dueReviewMode) {
+        if (statusFilter === '1' && st !== 1) return false;
+        if (statusFilter === '4' && st !== 4) return false;
+        if (statusFilter === '2' && st !== 2) return false;
+        if (statusFilter === '3' && st !== 3) return false;
+        if (statusFilter === '23' && st !== 2 && st !== 3) return false;
+      }
+      if (q) {
+        const blob = `${it.group} ${it.sub || ''} ${it.type || ''} ${it.title || ''} ${it.issue || ''} ${it.memo || ''} ${it.source || ''} ${it.body || ''}`.toLowerCase();
+        if (!blob.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) {
+      showToast('삭제할 항목이 없습니다.');
+      return;
+    }
+    const raw = prompt(`삭제할 범위를 입력하세요 (현재 목록 총 ${list.length}건)\n예: 1-50 또는 120~163`);
+    if (raw === null) return;
+    const m = String(raw).trim().match(/^(\d+)\s*[-~]\s*(\d+)$/);
+    if (!m) {
+      showToast('⚠️ 형식이 올바르지 않습니다. 예: 1-50');
+      return;
+    }
+    let start = parseInt(m[1], 10);
+    let end = parseInt(m[2], 10);
+    if (start > end) { const tmp = start; start = end; end = tmp; }
+    start = Math.max(1, start);
+    end = Math.min(list.length, end);
+    if (start > list.length || end < 1 || start > end) {
+      showToast(`⚠️ 1~${list.length} 범위 안에서 입력해 주세요.`);
+      return;
+    }
+    const targets = list.slice(start - 1, end);
+    const firstTitle = stripPlainTitle(targets[0].title).slice(0, 40);
+    const lastTitle = stripPlainTitle(targets[targets.length - 1].title).slice(0, 40);
+    if (!confirm(`⚠️ ${start}번 ~ ${end}번 (총 ${targets.length}건)을 삭제할까요?\n\n• 시작 [${start}번]: ${firstTitle}\n• 끝 [${end}번]: ${lastTitle}\n\n(삭제 직후 [↩️ 취소]로 되돌릴 수 있습니다)`)) {
+      return;
+    }
+    const delIds = new Set(targets.map(x => x.id));
+    const entries = [];
+    items.forEach((it, idx) => { if (delIds.has(it.id)) entries.push({ idx, item: it }); });
+    lastDeletedSnapshot = { entries };
+    pushUndo({ kind: 'delete', entries });
+    const touchedGroups = new Set();
+    targets.forEach(x => {
+      if (x.group) touchedGroups.add(x.group);
+      openCardIds.delete(x.id);
+      missionDoneIds.delete(x.id);
+      todayReviewIds.delete(x.id);
+      todaySessionIds.delete(x.id);
+      pendingReviewIds.delete(x.id);
+      pendingSessionIds.delete(x.id);
+      dueSessionIds.delete(x.id);
+      if (pendingRequeueMap[x.id]) delete pendingRequeueMap[x.id];
+    });
+    saveTodayIds();
+    savePendingIds();
+    savePendingRequeue();
+    refreshPendingBtn();
+    refreshTodayBtn();
+    refreshDueBtn();
+    items = items.filter(x => !delIds.has(x.id));
+    markDeletedIds(Array.from(delIds));
+    touchedGroups.forEach(g => { dirtyGroups.add(g); idbDirtyGroups.add(g); });
+    saveItemsNow(true);
+    renderSubBar();
+    renderAll();
+    showUndoToast(`🗑️ ${start}~${end}번 (${targets.length}건) 삭제됨`, 6000);
   }
 
   function deleteCurrentScope() {
