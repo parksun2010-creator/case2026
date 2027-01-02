@@ -795,7 +795,13 @@
   <!-- 새 항목 추가/수정 모달 -->
   <div class="modal-backdrop" id="itemModal" onmousedown="if(event.target===this) closeItemModal()">
     <div class="modal-box">
-      <h3 id="itemModalTitle" style="margin-bottom:6px;">➕ 복습 항목 추가</h3>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <h3 id="itemModalTitle" style="margin:0;">➕ 복습 항목 추가</h3>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="btn btn-ok" onclick="saveModalItem()">💾 저장</button>
+          <button type="button" class="btn" onclick="closeItemModal()">취소</button>
+        </div>
+      </div>
       <label class="form-label">대영역 (필수)</label>
       <div class="chip-group" id="modalGroupChips">
         <button type="button" class="btn active" data-g="형사" onclick="selectModalGroup('형사')">형사</button>
@@ -828,21 +834,6 @@
         </div>
       </div>
 
-      <label class="form-label">제목 (필수)</label>
-      <input type="text" id="itemTitleInput" class="form-input" placeholder="예: 위법수집증거 배제법칙">
-
-      <label class="form-label">핵심 쟁점 (선택 — 목차 제목 아래 표시)</label>
-      <input type="text" id="itemIssueInput" class="form-input" placeholder="예: 독수독과 이론의 예외 인정 요건">
-
-      <label class="form-label">내 압축 답안 / 결론 (선택 — 비워두면 본문 내용이 자동 복사됨)</label>
-      <textarea id="itemMemoInput" class="form-textarea" style="min-height:60px;" placeholder="비워두고 본문만 입력하면 저장 시 본문이 목차 답안에도 자동 복사됩니다..."></textarea>
-
-      <label class="form-label">출처 / 판례번호 (선택)</label>
-      <input type="text" id="itemSourceInput" class="form-input" placeholder="예: 대법원 2007. 11. 15. 선고 2007도3061 전합 / 암기장 p.123">
-
-      <label class="form-label">본문 / 상세 내용 (선택 — 3단계에서 펼쳐서 확인)</label>
-      <textarea id="itemBodyInput" class="form-textarea" style="min-height:110px;" placeholder="사실관계, 판결요지, 기본서 요약 등을 자유롭게 입력하세요..."></textarea>
-
       <label class="form-label" style="display:flex;justify-content:space-between;align-items:center;">
         <span>학습 이력 횟수 수정 (오입력 교정)</span>
         <button type="button" class="btn" style="font-size:0.85em;padding:2px 8px;" onclick="resetModalCounts()">↺ 모두 0</button>
@@ -874,11 +865,22 @@
         </div>
       </div>
 
+      <label class="form-label">제목 (필수)</label>
+      <input type="text" id="itemTitleInput" class="form-input" placeholder="예: 위법수집증거 배제법칙">
+
+      <label class="form-label">핵심 쟁점 (선택 — 목차 제목 아래 표시)</label>
+      <input type="text" id="itemIssueInput" class="form-input" placeholder="예: 독수독과 이론의 예외 인정 요건">
+
+      <label class="form-label">내 압축 답안 / 결론 (선택 — 비워두면 본문 내용이 자동 복사됨)</label>
+      <textarea id="itemMemoInput" class="form-textarea" style="min-height:60px;" placeholder="비워두고 본문만 입력하면 저장 시 본문이 목차 답안에도 자동 복사됩니다..."></textarea>
+
+      <label class="form-label">출처 / 판례번호 (선택)</label>
+      <input type="text" id="itemSourceInput" class="form-input" placeholder="예: 대법원 2007. 11. 15. 선고 2007도3061 전합 / 암기장 p.123">
+
+      <label class="form-label">본문 / 상세 내용 (선택 — 3단계에서 펼쳐서 확인)</label>
+      <textarea id="itemBodyInput" class="form-textarea" style="min-height:110px;" placeholder="사실관계, 판결요지, 기본서 요약 등을 자유롭게 입력하세요..."></textarea>
+
       <div id="itemModalMsg" style="font-size:0.84em;font-weight:700;color:#dc2626;margin-top:6px;min-height:1.1em;"></div>
-      <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;">
-        <button class="btn btn-ok" onclick="saveModalItem()">💾 저장</button>
-        <button class="btn" onclick="closeItemModal()">취소</button>
-      </div>
     </div>
   </div>
 
@@ -1616,10 +1618,19 @@
   }
 
   function weakScoreItem(it) {
-    const raw = (Number(it.missCount || 0) * 2) + Number(it.confCount || 0);
+    const m = Number(it.missCount || 0);
+    const c = Number(it.confCount || 0);
+    const o = Number(it.okCount || 0);
+    const raw = (m * 2) + c;
     if (raw <= 0) return 0;
-    const bonus = Math.max(0, Number(it.okCount || 0) - 1);
-    return Math.max(0.5, raw - bonus);
+    const bonus = Math.max(0, o - 1);
+    let score = Math.max(0.5, raw - bonus);
+    // 1월 11일(시험 전날)부터는 ❌/🔺 이력이 있는데 반복(⭕) 횟수가 적은 문항에 추가 가중치 부여
+    if (diffDaysMMDD('01-11', localMMDD()) >= 0) {
+      if (o === 0) score += 1.5;
+      else if (o === 1) score += 0.5;
+    }
+    return score;
   }
   function weakBadgeItem(it) {
     const o = Number(it.okCount || 0), m = Number(it.missCount || 0), c = Number(it.confCount || 0);
