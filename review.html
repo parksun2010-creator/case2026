@@ -99,6 +99,7 @@
     display: inline-block; font-size: 0.72em; font-weight: 700;
     padding: 1px 5px; border-radius: 4px; margin-left: 4px;
     background: rgba(220, 38, 38, 0.12); color: #dc2626;
+    user-select: none; -webkit-user-select: none;
   }
   .btn-hl.active { background: #eab308; color: #1e293b; border-color: #ca8a04; }
   .btn-edit.active { background: #059669; color: #fff; border-color: #059669; }
@@ -403,6 +404,8 @@
     margin-right: 4px;
     background: rgba(124, 58, 237, 0.12);
     color: var(--accent-color);
+    user-select: none;
+    -webkit-user-select: none;
   }
   .type-badge {
     display: inline-block;
@@ -411,6 +414,8 @@
     padding: 1px 6px;
     border-radius: 4px;
     margin-right: 4px;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .type-badge.t-case { background: rgba(37, 99, 235, 0.14); color: #1d4ed8; }
   .type-badge.t-rec { background: rgba(217, 119, 6, 0.16); color: #b45309; }
@@ -3123,8 +3128,24 @@
     syncEditableForHlMode();
     if (hlMode) showToast('🖍️ 형광펜 ON: 드래그/터치로 칠하고, 끄면 한 번에 동기화됩니다!');
   }
-  document.addEventListener('mousedown', () => {
+  document.addEventListener('mousedown', (ev) => {
     document.body.classList.remove('hl-touch-active');
+    // 쟁점명에서 아래 답안까지 드래그할 때 contenteditable 경계에 턱 걸리는 현상 방지
+    const t = ev.target;
+    if (!hlMode && t && t.closest && t.closest('.toc-title-link') && !t.closest('.toc-badge, .type-badge, .weak-badge')) {
+      const li = t.closest('.toc-item');
+      const memo = li ? li.querySelector('.toc-memo') : null;
+      if (memo && memo.getAttribute('contenteditable') === 'true') {
+        memo.setAttribute('contenteditable', 'false');
+        memo.dataset.tempNoEdit = '1';
+      }
+    }
+  }, true);
+  document.addEventListener('mouseup', () => {
+    document.querySelectorAll('.toc-memo[data-temp-no-edit="1"]').forEach(memo => {
+      delete memo.dataset.tempNoEdit;
+      if (!hlMode) memo.setAttribute('contenteditable', 'true');
+    });
   }, true);
   document.addEventListener('dragstart', (ev) => {
     if ((hlMode || editMode) && ev.target && ev.target.closest && ev.target.closest('.toc-item a')) {
